@@ -1,6 +1,8 @@
 # Parcours 1 — Dépannage
 
-Ordre immuable : **trier → stabiliser → diagnostiquer → corriger → clore.** On ne corrige jamais avant d'avoir remis en marche ce qui peut l'être, et on ne clôt jamais sans test ajouté.
+**Avant tout : est-ce une attaque ?** Connexion ou compte anormal, données qui sortent, fichiers inconnus ou chiffrés : arrêter ce parcours et passer à `attaque-suspectee.md`. Ici, revenir en arrière ou redémarrer est la bonne réponse ; là-bas, c'est la pire.
+
+Ordre immuable pour une panne : **trier → stabiliser → diagnostiquer → corriger → clore.** On ne corrige jamais avant d'avoir remis en marche ce qui peut l'être, et on ne clôt jamais sans test ajouté.
 
 ## 1. Trier (en mots simples, une question à la fois)
 
@@ -9,7 +11,7 @@ Le signalement arrive par un ticket (catégorie « Outils maison », quand elle 
 1. « Est-ce que des personnes sont bloquées en ce moment ? Combien à peu près ? » → gravité (bloquant, gênant, mineur).
 2. « Depuis quand ? Qu'est-ce qui a changé juste avant : une mise à jour de l'outil, un nouveau fichier, un autre poste ou navigateur, un redémarrage du serveur ? » → la cause est très souvent le dernier changement.
 3. « Le problème touche-t-il tout le monde, ou une seule personne, un seul poste, un seul fichier ? » → outil ou environnement.
-4. « Des données de personnes ont-elles pu être vues par qui ne devait pas, perdues ou modifiées ? » → si oui ou si doute : DPO sans attendre (72 heures pour notifier une violation à la CNIL), cybersécurité en cas de soupçon d'attaque.
+4. « Des données de personnes ont-elles pu être vues par qui ne devait pas, perdues ou modifiées ? » → si oui ou si doute : DPO sans attendre (72 heures pour notifier une violation à la CNIL), et si une attaque est possible, parcours 5 tout de suite (`attaque-suspectee.md`), **avant** l'étape 2.
 
 Puis ouvrir le dossier de l'outil : `README.md` (format, référent), `CHANGELOG.md` (dernière version et ce qu'elle a changé), `docs/incidents.md` (le problème est-il déjà arrivé ?). Pas de dossier : terminer le dépannage, puis enchaîner sur le parcours 2.
 

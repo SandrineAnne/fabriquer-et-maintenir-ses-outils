@@ -103,7 +103,7 @@ def lire_options(argv: list[str]) -> argparse.Namespace:
     return analyseur.parse_args(argv)
 
 
-def spec_depuis_modele(titre: str) -> str:
+def spec_depuis_modele(titre: str, format_outil: str = 'B') -> str:
     """Reprend le bloc ```markdown de references/modele-spec.md : une seule source de vérité pour la SPEC."""
     modele = (RACINE_SKILL / 'references' / 'modele-spec.md').read_text(encoding='utf-8')
     bloc = re.search(r'```markdown\n(.*?)\n```', modele, re.S)
@@ -112,12 +112,23 @@ def spec_depuis_modele(titre: str) -> str:
     spec = bloc.group(1).replace('<Nom de l\'application>', titre).replace('v<x.y>', 'v0.1')
     spec = re.sub(r'(?m)^Statut : .*$', 'Statut : brouillon', spec, count=1)
     spec = re.sub(r'(?m)^- RG-02 — …\n', '', spec)
+    if format_outil != 'B':
+        spec = re.sub(r'(?m)^- Usage normal et limites \(outil sur serveur.*\n', '', spec)
     return '> À COMPLÉTER : remplir chaque section, puis supprimer cette ligne.\n\n' + spec
 
 
 def ecrire(chemin: pathlib.Path, texte: str) -> None:
     chemin.parent.mkdir(parents=True, exist_ok=True)
     chemin.write_text(texte, encoding='utf-8')
+
+
+def rendre(texte: str, valeurs: dict[str, str]) -> str:
+    """Remplit un gabarit ; ce qui est entre <!-- serveur --> et <!-- /serveur --> n'est gardé qu'en format B."""
+    garder = r'\1' if valeurs['FORMAT'] == 'B' else ''
+    texte = re.sub(r'(?ms)^<!-- serveur -->\n(.*?)^<!-- /serveur -->\n', garder, texte)
+    for cle, valeur in valeurs.items():
+        texte = texte.replace('{{' + cle + '}}', valeur)
+    return texte
 
 
 def comptes_du_format(format_outil: str) -> str:
@@ -140,7 +151,8 @@ def gabarit_retenu(relatif: pathlib.Path, valeurs: dict[str, str]) -> bool:
     """Le dossier léger du niveau partagé ne reprend que les gabarits essentiels ; le serveur n'a de gabarits qu'en format B."""
     if valeurs['NIVEAU'] == 'partagé':
         return relatif.as_posix() in FICHIERS_PARTAGE
-    return not (relatif.parts[0] == 'deploy' and valeurs['FORMAT'] != 'B')
+    reserve_au_serveur = relatif.parts[0] == 'deploy' or relatif.name == 'feu-vert.md'
+    return not (reserve_au_serveur and valeurs['FORMAT'] != 'B')
 
 
 def poser_gabarits(dest: pathlib.Path, valeurs: dict[str, str]) -> None:
@@ -148,10 +160,7 @@ def poser_gabarits(dest: pathlib.Path, valeurs: dict[str, str]) -> None:
         relatif = gabarit.relative_to(GABARITS)
         if not gabarit.is_file() or not gabarit_retenu(relatif, valeurs):
             continue
-        texte = gabarit.read_text(encoding='utf-8')
-        for cle, valeur in valeurs.items():
-            texte = texte.replace('{{' + cle + '}}', valeur)
-        ecrire(dest / cible_du_gabarit(relatif, valeurs['NOM']), texte)
+        ecrire(dest / cible_du_gabarit(relatif, valeurs['NOM']), rendre(gabarit.read_text(encoding='utf-8'), valeurs))
 
 
 def poser_options(dest: pathlib.Path, valeurs: dict[str, str], rustine: bool, ia: bool, briques: bool, classe: int | None = None,
@@ -161,10 +170,7 @@ def poser_options(dest: pathlib.Path, valeurs: dict[str, str], rustine: bool, ia
     for cle, voulu in (('rustine', rustine), ('ia', ia), ('degrade', classe == 1), ('assistant', assistant)):
         source, cible = CIBLES_OPTIONS[cle]
         if voulu and not (dest / cible).exists():
-            texte = (OPTIONS / source).read_text(encoding='utf-8')
-            for nom, valeur in valeurs.items():
-                texte = texte.replace('{{' + nom + '}}', valeur)
-            ecrire(dest / cible, texte)
+            ecrire(dest / cible, rendre((OPTIONS / source).read_text(encoding='utf-8'), valeurs))
             poses.append(cible)
     readme = dest / 'README.md'
     if classe and readme.exists() and LIGNE_CLASSE in readme.read_text(encoding='utf-8'):
@@ -195,7 +201,7 @@ def main(argv: list[str]) -> int:
                'OU_TROUVER': f'https://{options.nom}.exemple.fr' if options.format == 'B' else 'À COMPLÉTER',
                'COMPTES': comptes_du_format(options.format)}
     poser_gabarits(dest, valeurs)
-    ecrire(dest / 'SPEC.md', SPEC_COURTE.format(titre=valeurs['TITRE']) if partage else spec_depuis_modele(valeurs['TITRE']))
+    ecrire(dest / 'SPEC.md', SPEC_COURTE.format(titre=valeurs['TITRE']) if partage else spec_depuis_modele(valeurs['TITRE'], options.format))
     ecrire(dest / 'VERSION', VERSION_DEPART + '\n')
     ecrire(dest / 'src' / 'coeur' / 'LISEZMOI.md', AIDE_SRC)
     ecrire(dest / 'tests' / 'LISEZMOI.md', AIDE_TESTS)

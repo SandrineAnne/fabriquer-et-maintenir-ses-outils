@@ -10,7 +10,8 @@ WORKDIR /app
 
 # Dépendances d'abord (couche réutilisée tant que requirements.txt ne change pas), figées avec leurs empreintes.
 COPY requirements.txt .
-RUN pip install --no-cache-dir --require-hashes -r requirements.txt
+# « --only-binary » : aucun programme d'installation d'un paquet n'est exécuté (c'est par là que passent les paquets piégés).
+RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.txt
 
 COPY src/ ./src/
 

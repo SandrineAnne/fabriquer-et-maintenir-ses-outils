@@ -14,4 +14,7 @@ Version documentée : {{VERSION}}
 - Comptes et droits : {{COMPTES}}
 - Date de mise en service prévue : À COMPLÉTER
 - Où le code est déposé : À COMPLÉTER
+<!-- serveur -->
+- Usage normal, seuils d'alerte et de blocage par personne : À COMPLÉTER (sans objet si l'outil n'a ni compte ni donnée partagée)
+<!-- /serveur -->
 - Dernier essai de restauration réussi (date) : À COMPLÉTER

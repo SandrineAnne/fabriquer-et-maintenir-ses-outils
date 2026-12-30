@@ -138,9 +138,7 @@ def poser_gabarits(remise: Remise, creer_projet) -> None:
         relatif = gabarit.relative_to(creer_projet.GABARITS)
         if not gabarit.is_file() or not creer_projet.gabarit_retenu(relatif, valeurs):
             continue
-        texte = gabarit.read_text(encoding='utf-8')
-        for cle, valeur in valeurs.items():
-            texte = texte.replace('{{' + cle + '}}', valeur)
+        texte = creer_projet.rendre(gabarit.read_text(encoding='utf-8'), valeurs)
         cible = creer_projet.cible_du_gabarit(relatif, valeurs['NOM'])
         if cible == 'README.md' and (racine / 'README.md').exists():
             remise.completer_readme()
@@ -157,7 +155,7 @@ def poser_spec_et_version(remise: Remise, creer_projet) -> None:
     if valeurs['NIVEAU'] == 'partagé':
         spec = creer_projet.SPEC_COURTE.format(titre=valeurs['TITRE'])
     else:
-        spec = creer_projet.spec_depuis_modele(valeurs['TITRE'])
+        spec = creer_projet.spec_depuis_modele(valeurs['TITRE'], valeurs['FORMAT'])
     version = valeurs['VERSION']
     spec = re.sub(r'(?m)^(#\s*SPEC.*?\bv)\d+\.\d+', lambda m: m.group(1) + '.'.join(version.split('.')[:2]), spec, count=1)
     remise.creer('SPEC.md', NOTE_SPEC + spec)

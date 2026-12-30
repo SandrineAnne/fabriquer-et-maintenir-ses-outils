@@ -29,7 +29,7 @@ Dans l'espace de travail de Claude (jamais dans un dossier du poste de l'agent),
 - **Cœur pur :** `src/coeur/` ne lit aucun fichier, n'appelle aucun réseau, n'affiche rien ; l'interface et les lectures de fichiers l'appellent. C'est ce qui rend les règles testables en une seconde.
 - **Aucune erreur avalée :** jamais de `except:` sans type ; une erreur ignorée volontairement porte un commentaire qui dit pourquoi.
 - **Jamais de code exécuté à partir d'un texte** (`eval`, `exec`, `new Function`), ni de commande système construite avec une valeur reçue (`shell=True`, `os.system`).
-- Dépendances minimales et justifiées dans le README ; versions figées (`requirements.txt` avec `==`, idéalement avec empreintes `--require-hashes` ; `package-lock.json` et `npm ci` ; images avec une version précise, jamais `latest`). Délai de carence : ne pas adopter une version publiée depuis moins de 14 jours.
+- Dépendances minimales et justifiées dans le README ; versions figées (`requirements.txt` avec `==` et empreintes, installé avec `--require-hashes` ; `package-lock.json` et `npm ci --ignore-scripts` ; images avec une version précise, jamais `latest`). Délai de carence : ne pas adopter une version publiée depuis moins de 14 jours, sauf correctif d'une faille exploitée. Vérifier que chaque paquet existe et qu'il est sérieux avant de l'ajouter (`defense-serveur.md`).
 - Aucune ressource chargée depuis Internet à l'exécution, sauf les hôtes déclarés dans `reseau-autorise.txt` avec leur raison (exemple : tuiles d'un fond de carte). Bibliothèques embarquées (format A) ou installées dans l'image (format B).
 - Messages d'erreur compréhensibles (« Le fichier ne contient pas de colonne Montant »), jamais de trace technique à l'écran ; le détail va dans le journal technique.
 - Paramètres (listes, seuils, libellés, périmètres) dans un fichier de configuration, pas en dur : l'outil devient réutilisable par une autre direction sans recoder.
@@ -53,7 +53,7 @@ Dans l'espace de travail de Claude (jamais dans un dossier du poste de l'agent),
 - **Réseau :** interne par défaut ; frontal HTTPS du serveur, conteneur jamais joignable en direct (valeurs concrètes : `environnement-collectivite.md`). Ouverture à l'extérieur : `ouverture-externe.md`.
 - **Appels sortants :** aucun, hors la liste de `reseau-autorise.txt`. Jamais d'appel à l'API Anthropic (règle par défaut, à adapter dans `environnement-collectivite.md`).
 - **Composants maintenus :** chaque composant (langage, bibliothèque, image, base) figure dans `docs/composants.md` avec sa **date de fin de support, vérifiée au jalon 3 sur le site de l'éditeur**. Un composant déjà sans support n'est pas livré ; un support qui se termine dans moins de 6 mois est signalé à la livraison. Cette règle complète la grille de vigilance sans en modifier le contenu.
-- **Journal applicatif :** qui, quoi, quand (horodatage en UTC, horloge du serveur synchronisée) pour les connexions réussies et échouées, les droits donnés ou retirés, les actions sur les données et l'administration ; sans contenu sensible ; écrit en ajout seulement, sans fonction pour le modifier ou l'effacer depuis l'outil ; dans le dossier des données (sauvegardé avec elles), et remonté à la supervision centrale quand la DSI en a une ; durée fixée avec le DPO, au moins 3 mois (repère de l'ANSSI) ; rotation prévue ; accès restreint.
+- **Journal applicatif :** qui, quoi, quand (horodatage en UTC, horloge du serveur synchronisée) pour les connexions réussies et échouées, les droits donnés ou retirés, les actions sur les données et l'administration ; sans contenu sensible ; écrit en ajout seulement, sans fonction pour le modifier ou l'effacer depuis l'outil ; dans le dossier des données (sauvegardé avec elles), et remonté à la supervision centrale quand la DSI en a une ; durée fixée avec le DPO, au moins 6 mois (minimum demandé par le retour d'expérience de l'ANSSI d'octobre 2026) ; champs et seuils : `defense-serveur.md` ; rotation prévue ; accès restreint.
 - **Données personnelles ou sensibles :** avis du DPO avant toute donnée réelle (point de la grille sur l’avis du DPO) ; fiche de traitement si nécessaire.
 - **Décisions sur des personnes :** un outil qui classe, note ou trie des personnes (candidats, bénéficiaires, agents) prépare une décision (point bloquant de la grille) : avis du DPO avant de le construire, et l'outil présente toujours ses résultats comme des propositions que l'agent vérifie.
 - **Exceptions :** toute règle mise de côté (compte partagé, mise en service avant avis…) est notée dans `docs/derogations.md` (règle, ce qui est fait à la place, raison, décideur par fonction, date, date de revue, avis demandé). Une exception non notée n'existe pas ; une exception notée est visible de la cybersécurité et de la DSI.
@@ -89,7 +89,7 @@ Un fichier XML reçu se lit sans entités externes : `XMLParser(resolve_entities
 
 Le mode standard n'est pas encore arrêté (voir `decisions-a-prendre.md`). En attendant :
 
-- règles fixes : comptes nominatifs, aucun compte générique (sinon exception notée, avec ce qui garde la trace de qui a agi), mots de passe hachés (argon2 ou bcrypt) si l'application en stocke, journal relié à l'identité ;
+- règles fixes : comptes nominatifs, aucun compte générique (sinon exception notée, avec ce qui garde la trace de qui a agi), journal relié à l'identité ; **la connexion n'est pas codée par Claude** (guide ANSSI-PA-102, R31) : portail ou annuaire ; des mots de passe gérés par l'outil demandent une exception « comptes locaux » décidée par la cybersécurité (hachage argon2 au minimum) ;
 - droits : être connecté ne suffit pas, l'accès est réservé au groupe ou au rôle prévu par la SPEC ; un rôle d'administration à part, donné à peu de personnes ; un compte technique propre à l'application (base, annuaire), jamais utilisé par une personne ni par une autre application ; aucun mot de passe par défaut, ni celui d'un composant ni une valeur reprise de `.env.exemple` ;
 - cycle de vie : un compte est désactivé dès le départ de la personne (plutôt que supprimé, pour garder la trace) ; comptes et droits revus une fois par an, date notée dans la fiche DSI (la revue des outils la rappelle) ;
 - sessions : cookies `HttpOnly`, `Secure`, `SameSite`, durée limitée, protection contre les envois forcés (CSRF) pour les actions qui modifient des données ; limitation des tentatives de connexion ;
@@ -100,7 +100,7 @@ Le mode standard n'est pas encore arrêté (voir `decisions-a-prendre.md`). En a
 |---|---|---|
 | Annuaire AD en LDAPS | Comptes nominatifs, désactivés automatiquement au départ de l'agent ; aucun mot de passe à gérer | Compte dans la grille (connexion à l'annuaire) |
 | Portail d'authentification en frontal (par exemple Authelia) | Application déchargée de l'authentification ; un portail commun possible pour toutes les applis d'un serveur | Base de comptes propre : mots de passe à gérer (grille) ; adossé à l'annuaire : connexion à l'annuaire (grille) |
-| Comptes locaux dans l'application | Simple à démarrer | À éviter : gestion des mots de passe et traçabilité à coder soi-même (deux points de la grille) |
+| Comptes locaux dans l'application | Simple à démarrer | **Refusés par le contrôle** sans exception de la cybersécurité : mots de passe, blocages et traçabilité à coder soi-même (deux points de la grille) |
 
 L'ANSSI va dans le même sens : préférer la fédération d'identité (l'annuaire) à des mots de passe propres à chaque application.
 
@@ -121,10 +121,11 @@ L'ANSSI va dans le même sens : préférer la fédération d'identité (l'annuai
 Principes, valables quel que soit le serveur ; les valeurs concrètes de votre collectivité (par exemple podman compose, dossiers, nginx, `restart: always`, supervision) sont dans `environnement-collectivite.md`, section « Hébergement » ; le gabarit `deploy/compose.yaml` les applique :
 
 - images officielles à version précise (idéalement figées par empreinte `@sha256`), jamais `latest` ; `healthcheck` ; limite mémoire ;
-- **durcissement par défaut** : `read_only: true` avec `tmpfs` pour `/tmp`, `cap_drop: ALL`, `no-new-privileges`, utilisateur non root. Chacun peut être retiré **à condition de le noter dans `docs/derogations.md`** ;
+- **durcissement par défaut** : `read_only: true` avec `tmpfs` pour `/tmp`, `cap_drop: ALL`, `no-new-privileges`, utilisateur non root, limites de mémoire et de processus. Une protection absente **bloque la livraison**, sauf exception notée dans `docs/derogations.md` ;
 - redémarrage automatique après un redémarrage du serveur (`restart: always`) ;
 - conteneur joignable seulement par le frontal HTTPS du serveur (port publié sur `127.0.0.1`), accès restreint au réseau interne sauf ouverture déclarée ;
-- vhost : en-têtes `X-Content-Type-Options`, `Strict-Transport-Security`, `Content-Security-Policy`, `Referrer-Policy`, taille maximale des dépôts adaptée ;
+- vhost : en-têtes `X-Content-Type-Options`, `Strict-Transport-Security`, `Content-Security-Policy`, `Referrer-Policy`, TLS 1.2 et 1.3 seulement, débit limité par adresse (`limit_req`), taille maximale des dépôts adaptée ;
+- **coupure d'urgence** (`playbook_isoler.yaml`), sorties réseau bloquées et **feu vert de production** : `defense-serveur.md` ;
 - application sans état ; données dans une base (SQLite pour un petit volume, PostgreSQL au-delà) ou un volume, sous un dossier dédié à l'application ;
 - **sauvegarde et restauration** : le dossier des données est sauvegardé par la supervision ; **la restauration est essayée avant la mise en service et la date de l'essai est notée** dans la fiche DSI ;
 - avant chaque mise à jour, conserver l'image en service sous une étiquette de retour arrière (`avant-maj`) ;
@@ -210,7 +211,7 @@ Sujets que couvre généralement une grille de vigilance (modèle à remplir : `
 | Secrets en dur | `.env`, `.env.exemple`, contrôle intégré et `gitleaks` |
 | Code ni relu ni analysé | `fabriquer.py`, analyses automatiques et relecture ciblée |
 | Pas d'authentification | Comptes nominatifs dès qu'il y a des données partagées |
-| Mots de passe faibles, comptes partagés | Hachage argon2 ou bcrypt, aucun compte générique (sinon exception notée) |
+| Mots de passe faibles, comptes partagés | Portail ou annuaire, double facteur ; aucun mot de passe géré par l'outil, aucun compte générique (sinon exception notée) |
 | Pas de traçabilité | Journal qui / quoi / quand |
 | Une seule personne | Référent et suppléant, procédure de mise à jour |
 | Pas de documentation, code non remis | Documentation versionnée, dépôt chez la DSI à chaque version |
@@ -229,7 +230,7 @@ ReCyF est le référentiel qui prépare l'application de la loi Résilience, tra
 | 10 Identités et droits | Comptes nominatifs, compte technique propre, aucun mot de passe par défaut, accès par groupe, désactivation au départ, revue annuelle (§ 4) | B, D |
 | 11 Comptes d'administration | Rôle d'administration à part dans l'outil ; le serveur est administré par la DSI | B |
 | 9, 5.B Logiciels des postes | Installation par la DSI, jamais par l'agent ; MSI signé, pour pouvoir l'autoriser par son éditeur (AppLocker) | C |
-| 20 Supervision | Journal : connexions, droits, actions ; en ajout seulement ; au moins 3 mois (§ 3) | B |
+| 20 Supervision | Journal : connexions, droits, consultations, actions ; hors du serveur ; au moins 6 mois ; seuils par personne (§ 3) | B |
 | 16 Approche par les risques | Grille de vigilance ; au niveau orange, la cybersécurité décide d'une analyse de risque ou d'une homologation | orange, rouge |
 
 Un HTML autonome (format A) n'a ni compte ni serveur : seuls le recensement et les composants le concernent. La voie courte n'ajoute rien.

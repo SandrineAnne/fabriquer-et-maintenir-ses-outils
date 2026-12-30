@@ -6,11 +6,14 @@ Toujours dans cet ordre : serveur de test, puis serveur de production. Le moteur
 
 ## Avec Semaphore (recommandé)
 1. Sur le serveur : créer `/data/apps/{{NOM}}/.env` à partir de `.env.exemple`, remplacer toutes les valeurs, puis `chmod 600 .env`.
-2. Lancer `playbook_deploy.yaml` avec les variables `cible` (hôte) et, si le serveur est sous Docker, `moteur=docker`.
+2. Lancer `playbook_deploy.yaml` avec les variables `cible` (hôte), `serveur=test` et, si le serveur est sous Docker, `moteur=docker`. En production : `serveur=production` et `feu_vert={{VERSION}}`, une fois `docs/feu-vert.md` rempli pour cette version.
 3. Lancer `playbook_check.yaml` avec les mêmes variables.
 4. Poser le vhost `{{NOM}}.conf` (emplacement à vérifier avec `nginx -T`), puis `nginx -t` et rechargement. Le playbook le fait si on lance `playbook_deploy.yaml` avec `deploy_vhost=true` (il teste, puis recharge nginx seulement si le vhost a changé) ; sinon, à la main.
 5. Inscrire l'application dans la supervision, programmer la sauvegarde, **essayer une restauration** et noter la date dans `docs/fiche-dsi.md`.
 6. Mettre à jour le schéma d'infrastructure du serveur.
+
+## Couper en urgence
+Au moindre soupçon d'attaque : `playbook_isoler.yaml` (mêmes variables, `vhost_dir` selon le serveur). L'adresse web est retirée, l'application mise en pause, les traces copiées. Ne pas redémarrer, restaurer ni supprimer. Reprise : `action=reprendre accord_cyber=oui`.
 
 ## À la main
 Mêmes étapes : copier `compose.yaml`, `.env.exemple` et `{{NOM}}.conf` dans `/data/apps/{{NOM}}`, créer `.env` (droits 600), puis `podman compose up -d` (ou `docker compose up -d`).

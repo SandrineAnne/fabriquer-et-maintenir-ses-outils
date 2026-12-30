@@ -20,8 +20,9 @@ Adaptée de la commande `/security-review` de Claude Code (dépôt `anthropics/c
 
 ## Ce que Claude cherche
 
-1. **Entrées** : injection SQL ou NoSQL, commande système, XML (entités externes : `defusedxml`), modèles de page, chemin de fichier qui sort du dossier prévu (dépôt de fichier, nom saisi), formules dans les exports tableur.
-2. **Comptes et droits** : connexion contournable, élévation de droits, session ou jeton mal gérés, accès aux données d'un autre agent ou d'un autre service en changeant un numéro dans l'adresse, contrôle des droits fait seulement dans la page et pas sur le serveur.
+1. **Entrées** : injection SQL ou NoSQL, commande système, XML (entités externes : `defusedxml`), modèles de page, chemin de fichier qui sort du dossier prévu (dépôt de fichier, nom saisi), formules dans les exports tableur, adresse reçue d'un utilisateur et appelée par le serveur (relais vers le réseau interne).
+2. **Comptes et droits** : connexion contournable, élévation de droits, session ou jeton mal gérés, accès aux données d'un autre agent ou d'un autre service en changeant un numéro dans l'adresse, contrôle des droits fait seulement dans la page et pas sur le serveur, champ réservé (rôle, propriétaire) modifiable en l'ajoutant à l'envoi. **Reprendre chaque adresse de l'application une par une** : qui peut l'appeler, pour quelle fiche, où est la ligne qui refuse ?
+   **Aspiration** : une adresse qui rend toutes les fiches d'un coup, une liste sans pages, un export ouvert à tous les comptes ou non tracé.
 3. **Secrets et chiffrement** : secret écrit dans le code, algorithme faible, aléa non sûr, vérification des certificats désactivée.
 4. **Exécution de code** : désérialisation (`pickle`, YAML non sûr), `eval`, XSS (une donnée importée ou saisie insérée avec `innerHTML`).
 5. **Données** : données de personnes ou secrets dans un journal, un export, un message d'erreur ou une adresse de l'API ; informations de débogage laissées en service.
@@ -39,7 +40,9 @@ Une faille joignable seulement depuis le réseau interne peut rester de gravité
    - 1 à 3 : sans doute un faux positif ; 4 à 6 : à creuser ; 7 à 10 : probablement une vraie faille ;
    - **on ne garde que les constats notés 8 ou plus**, de gravité élevée ou moyenne.
 
-   Si Claude peut lancer un agent séparé, un agent par constat fait ce contre-examen, sans avoir vu le code s'écrire : le travail ne se note pas lui-même.
+   Outil sur serveur : les constats notés 5 à 7 ne disparaissent pas ; ils vont dans la rubrique « À creuser par la personne qui relit » (vérification FV-1 du feu vert).
+
+   **Outil sur serveur : la revue se fait dans une session neuve ou par un agent séparé**, jamais par la session qui a écrit le code. Si Claude peut lancer un agent séparé, un agent par constat fait ce contre-examen, sans avoir vu le code s'écrire : le travail ne se note pas lui-même.
 
 Deux règles de lecture :
 
@@ -56,7 +59,7 @@ Deux règles de lecture :
 
 ## Ce qu'on ne signale pas
 
-- Déni de service, épuisement de ressources, limitation de débit, mémoire ou processeur.
+- Déni de service, épuisement de ressources, mémoire ou processeur (l'aspiration de données, elle, se signale : point 2).
 - Secrets rangés sur le disque du serveur s'ils sont protégés par ailleurs (`.env`, droits 600).
 - Absence de validation d'un champ sans impact de sécurité démontré ; absence de durcissement sans faille concrète.
 - Conditions de course ou attaques temporelles théoriques.

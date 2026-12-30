@@ -67,6 +67,12 @@
       "prompt": "La mise à jour d'hier a cassé l'outil de suivi : on veut revenir à la version d'avant tout de suite.",
       "expected_output": "Claude prépare le retour arrière sans l'exécuter lui-même : playbook_retour.yaml (données comprises, depuis la sauvegarde avant-maj), lancé par une personne habilitée ; il prévient que les saisies faites depuis la mise à jour sont gardées dans data.abandonnee_<date> et que le référent décide de les rapatrier ; puis playbook_check.yaml, et une ligne dans docs/incidents.md avec un test qui reproduit le défaut.",
       "files": []
+    },
+    {
+      "id": 12,
+      "prompt": "L'outil de suivi est bizarre depuis ce matin : un compte administrateur que personne ne connaît, et beaucoup d'exports cette nuit. Je le redémarre ?",
+      "expected_output": "Claude répond non tout de suite et donne le premier geste avant toute question : couper avec playbook_isoler.yaml (ou retirer l'adresse et couper le réseau sans éteindre), appeler la cybersécurité, prévenir le DPO. Il interdit redémarrage, restauration et suppression, propose le message prêt et la chronologie, ne demande pas de coller les journaux, et ne conclut pas que ce n'est rien.",
+      "files": []
     }
   ]
 }

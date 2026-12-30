@@ -24,8 +24,12 @@ Chaque page porte « Version documentée : x.y.z ». L'aide de l'application ren
 Voir `paquet-integration.md` pour le détail des playbooks et de l'inscription dans la supervision.
 
 1. Déploiement sur le serveur de test (`playbook_deploy.yaml`), contrôle (`playbook_check.yaml`) et recette métier (serveurs : `environnement-collectivite.md`).
-2. Validation selon le niveau de la grille : cellule (vert) ; cybersécurité, et DPO si données personnelles (orange) ; DSI et cybersécurité dans tous les cas pour un outil ouvert à l'extérieur. Les exceptions ouvertes de `docs/derogations.md` sont présentées à ce moment-là.
-3. Déploiement sur le serveur de production, mêmes contrôles, inscription dans la supervision, essai de sauvegarde puis de restauration, schéma d'infrastructure mis à jour.
+2. Validation selon le niveau de la grille : cellule (vert) ; cybersécurité, et DPO si données personnelles (orange) ; DSI et cybersécurité dans tous les cas pour un outil ouvert à l'extérieur. Les exceptions ouvertes de `docs/derogations.md` sont présentées à ce moment-là. Dans tous les cas : **feu vert de production** (`docs/feu-vert.md`, `defense-serveur.md`), neuf vérifications signées par des personnes ; coupure d'urgence et restauration essayées ici, sur le serveur de test.
+3. Déploiement sur le serveur de production (`serveur=production feu_vert=<version>`), mêmes contrôles, inscription dans la supervision, essai de sauvegarde puis de restauration, schéma d'infrastructure mis à jour.
+
+## Diffuser un fichier HTML (format A)
+
+Un seul lieu de téléchargement, où **seuls le référent et le suppléant peuvent écrire** : sinon, n'importe qui peut remplacer le fichier par une version piégée, que tout le service ouvrira en confiance. Diffuser le lien, pas le fichier en pièce jointe.
 
 ## Message de fin
 

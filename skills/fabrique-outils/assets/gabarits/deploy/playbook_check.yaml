@@ -15,6 +15,8 @@
     chemin_sante: "/sante"               # adapter à l'application
     version_attendue: "{{VERSION}}"
     verifier_version: false              # true si l'adresse de santé renvoie le numéro de version
+    sorties_bloquees_exigees: true       # false seulement avec une exception notée dans docs/derogations.md
+    adresse_essai_sortie: 1.1.1.1        # adresse d'Internet que le conteneur ne doit PAS pouvoir joindre
   tasks:
     - name: Le conteneur tourne
       ansible.builtin.command: "{{ moteur }} inspect --format '{{ '{{' }}.State.Status{{ '}}' }}' {{ conteneur }}"
@@ -39,6 +41,32 @@
       register: ecoute
       changed_when: false
       failed_when: ecoute.stdout_lines | reject('match', '^127\\.0\\.0\\.1:') | list | length > 0
+
+    - name: L'application ne tourne pas en root
+      ansible.builtin.command: "{{ moteur }} inspect --format '{{ '{{' }}.Config.User{{ '}}' }}' {{ conteneur }}"
+      register: utilisateur
+      changed_when: false
+      failed_when: utilisateur.stdout | trim in ['', '0', 'root', '0:0', 'root:root']
+
+    # Un outil compromis cherche d'abord à sortir : récupérer un programme, envoyer les données. L'essai part du réseau du
+    # conteneur, avec les commandes du serveur : il marche même si l'image ne contient aucun outil.
+    - name: Essayer de sortir vers Internet depuis le réseau du conteneur
+      ansible.builtin.shell: |
+        pid=$({{ moteur }} inspect --format '{{ '{{' }}.State.Pid{{ '}}' }}' "{{ conteneur }}" 2>/dev/null || echo 0)
+        if [ "${pid:-0}" -le 1 ] || ! command -v nsenter >/dev/null || ! nsenter -t "$pid" -n true 2>/dev/null; then echo NON-TESTE; exit 0; fi
+        if nsenter -t "$pid" -n timeout 4 bash -c 'exec 3<>/dev/tcp/{{ adresse_essai_sortie }}/443' 2>/dev/null; then echo OUVERT; else echo BLOQUE; fi
+      args:
+        executable: /bin/bash
+      register: sortie_internet
+      changed_when: false
+
+    - name: Les sorties vers Internet sont bloquées
+      ansible.builtin.assert:
+        that: sortie_internet.stdout | trim == 'BLOQUE'
+        fail_msg: >-
+          Sorties vers Internet : {{ sortie_internet.stdout | trim }}. Demander à l'équipe réseau de bloquer les sorties de ce
+          serveur, sauf les hôtes de reseau-autorise.txt. Sinon : exception notée, puis sorties_bloquees_exigees=false.
+      when: sorties_bloquees_exigees | bool
 
     - name: Le fichier .env est en droits 600
       ansible.builtin.stat:
@@ -100,4 +128,5 @@
       ansible.builtin.debug:
         msg: >-
           Tous les contrôles sont passés pour {{ app_nom }} (image {{ image.stdout | trim }}).
-          Reste : supervision, schéma d'infrastructure, essai de restauration daté dans la fiche DSI.
+          Sorties vers Internet : {{ sortie_internet.stdout | trim }}.
+          Reste : supervision, schéma d'infrastructure, docs/feu-vert.md avant la production.

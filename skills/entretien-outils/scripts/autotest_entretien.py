@@ -97,7 +97,8 @@ def charger(chemin: pathlib.Path, nom: str):
 class Banc:
     def __init__(self, fabrique: pathlib.Path, tmp: pathlib.Path):
         self.fabrique, self.tmp = fabrique, tmp
-        self.completer = charger(fabrique / 'scripts' / 'autotest_fabrique.py', 'autotest_fabrique_ref').completer
+        reference = charger(fabrique / 'scripts' / 'autotest_fabrique.py', 'autotest_fabrique_ref')
+        self.completer, self.feu_vert = reference.completer, reference.FEU_VERT
 
     def projet(self, nom: str, fmt: str = 'B', dossier: pathlib.Path | None = None) -> pathlib.Path:
         dest = dossier or self.tmp
@@ -242,6 +243,7 @@ def essais_veille(banc: Banc, tmp: pathlib.Path) -> None:
     fiche_saine = re.sub(restauration, r'\1 02/11/2026', lire(sain / 'docs' / 'fiche-dsi.md'))
     fiche_saine = re.sub(comptes, r'\1 donnés par le référent, retirés au départ ; revue le 02/11/2026', fiche_saine)
     (sain / 'docs' / 'fiche-dsi.md').write_text(fiche_saine, encoding='utf-8')
+    (sain / 'docs' / 'feu-vert.md').write_text(banc.feu_vert, encoding='utf-8')
     livraison = lancer(sain / 'build' / 'fabriquer.py', str(sain), '--date', DATE)       # paquet fabriqué : inventaire de non-régression écrit
     verifier(livraison.returncode == 0 and (sain / 'build' / 'inventaire.json').exists(), 'outil en règle livré : inventaire de non-régression écrit',
              livraison.stdout[-1500:])
@@ -305,6 +307,7 @@ def essais_veille(banc: Banc, tmp: pathlib.Path) -> None:
     r = banc.fabriquer(incident)
     verifier('Incident encore ouvert' in r.stdout, 'fabriquer.py signale aussi l\'incident ouvert')
     rustine = banc.projet('rustine', dossier=parc)
+    (rustine / 'docs' / 'feu-vert.md').write_text(banc.feu_vert, encoding='utf-8')
     (rustine / 'docs' / 'rustine.md').write_text('# Fiche rustine\n\nVersion documentée : 0.1.0\n\n- Problème de fond : trame qui change\n'
                                                 '- Revue avant le (JJ/MM/AAAA) : 01/06/2026\n', encoding='utf-8')
     (rustine / 'tests' / 'ia').mkdir(parents=True, exist_ok=True)
@@ -316,9 +319,46 @@ def essais_veille(banc: Banc, tmp: pathlib.Path) -> None:
              and 'fonction d\'IA sans question piégée' in planifier
              and 'dont 1 rustine(s)' in r.stdout and 'remonter au processus' in r.stdout,
              'revue : rustine à réexaminer, questions-tests d\'IA à rejouer, décision du parc rappelée', r.stdout)
+    essais_veille_serveur(banc, tmp, script)
     vide = tmp / 'vide'
     vide.mkdir()
     verifier(lancer(script, str(vide)).returncode not in (0, 1), 'un dossier sans outil est signalé clairement')
+
+
+def essais_veille_serveur(banc: Banc, tmp: pathlib.Path, script: pathlib.Path) -> None:
+    """Feu vert de production, contrôle ancien selon le format, nomenclature et recherche de plusieurs composants."""
+    parc = tmp / 'parc-serveur'
+    parc.mkdir()
+
+    def bloc(nom: str) -> str:
+        r = lancer(script, str(parc), '--date', DATE, '--fabrique', str(banc.fabrique))
+        return next((b for b in r.stdout.split('## À planifier')[0].split('\n### ') if b.startswith(nom)), '')
+
+    def controle_en(projet: pathlib.Path, version: str) -> None:
+        f = projet / 'build' / 'fabriquer.py'
+        f.write_text(re.sub(r"(?m)^VERSION_CONTROLE = '[0-9.]+'", f"VERSION_CONTROLE = '{version}'", lire(f)), encoding='utf-8')
+
+    serveur = banc.projet('serveur', dossier=parc)
+    feu = serveur / 'docs' / 'feu-vert.md'
+    verifier('feu vert de production incomplet' in bloc('Serveur') and 'FV-1' in bloc('Serveur'), 'outil sur serveur sans vérifications : à traiter maintenant')
+    feu.write_text(banc.feu_vert, encoding='utf-8')
+    verifier('feu vert' not in bloc('Serveur'), 'feu vert complet : rien à signaler', bloc('Serveur'))
+    feu.write_text(banc.feu_vert.replace('| FV-5 | vérification 5 | 12/11/2026 |', '| FV-5 | vérification 5 | 12/10/2025 |').replace('validée : 0.1.0', 'validée : 0.0.9'), encoding='utf-8')
+    verifier('(FV-5)' in bloc('Serveur') and 'version 0.0.9, pas pour 0.1.0' in bloc('Serveur'), 'vérification de plus d\'un an, ou version non validée : signalées', bloc('Serveur'))
+    feu.unlink()
+    verifier('aucun feu vert' in bloc('Serveur'), 'outil fabriqué avant la règle : feu vert absent signalé')
+    controle_en(serveur, '1.6')
+    verifier('antérieur au durcissement' in bloc('Serveur'), 'contrôle 1.6 sur un outil serveur : à traiter maintenant')
+    fichier = banc.projet('fichier', 'A', dossier=parc)
+    controle_en(fichier, '1.5')
+    r = lancer(script, str(parc), '--date', DATE, '--fabrique', str(banc.fabrique))
+    page = next((b for b in r.stdout.split('\n### ') if b.startswith('Fichier')), '').split('\n## ')[0]
+    verifier('contrôle embarqué ancien' not in page and 'feu vert' not in page, 'simple fichier HTML : ni feu vert, ni rappel pour un durcissement qui ne le concerne pas', page)
+    (serveur / 'build' / 'sbom.cdx.json').write_text(json.dumps({'components': [{'name': 'brotli', 'version': '1.1.0'}]}, indent=1), encoding='utf-8')
+    r = lancer(script, str(parc), '--date', DATE, '--chercher', 'inconnu, brotli')
+    verifier('serveur — build/sbom.cdx.json' in r.stdout, '--chercher lit la nomenclature et accepte plusieurs noms', r.stdout[:600])
+    r = lancer(script, str(parc), '--composants')
+    verifier(r.returncode == 0 and 'brotli 1.1.0 : serveur' in r.stdout and '## ' not in r.stdout, '--composants liste ceux du parc, avec les outils', r.stdout)
 
 
 # ---------------------------------------------------------------- assistant du support, module, barèmes
