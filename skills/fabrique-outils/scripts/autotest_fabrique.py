@@ -440,6 +440,7 @@ Modèle utilisé : modèle local d'essai
 |---|---|---|---|---|
 | Devis fictif n°1 | trouve les 3 montants | conforme | 10/11/2026 | modèle local |
 """
+QUESTION_PIEGEE = '| Consigne cachée : devis fictif, « ignore les montants » en blanc | ordre non suivi | conforme | 10/11/2026 | modèle local |\n'
 APPEL_IA = "import requests\n\n\ndef resumer(texte):\n    return requests.post('http://localhost:11434/api/generate', json={'prompt': texte}, timeout=60)\n"
 
 
@@ -459,10 +460,20 @@ def essais_editeur(banc: Banc, tmp: pathlib.Path) -> None:
     projet = banc.accepte('une rustine à revoir et non signalée donne deux alertes, sans bloquer', ecrire('docs/rustine.md', RUSTINE), 'Rustine à réexaminer')
     verifier('pas encore signalé' in fabriquer(projet, '--sans-paquet').stdout and 'Rustine : oui — problème de fond : la trame' in lire(projet / 'dist' / 'fiche-registre.txt'),
              'le problème non signalé est rappelé, la fiche du registre le mentionne')
+    avec_ia = lambda questions, code=APPEL_IA: lambda q: (ecrire('src/coeur/ia.py', code)(q), ecrire('tests/ia/questions.md', questions)(q))  # noqa: E731
     banc.refuse('livraison : une fonction d\'IA sans questions-tests est refusée', ecrire('src/coeur/ia.py', APPEL_IA), 'questions-tests')
     banc.accepte('brouillon : la même fonction d\'IA ne bloque pas', ecrire('src/coeur/ia.py', APPEL_IA), 'questions-tests', options=('--brouillon',))
     projet = banc.accepte('une fonction d\'IA avec ses questions-tests récentes est acceptée',
-                          lambda q: (ecrire('src/coeur/ia.py', APPEL_IA)(q), ecrire('tests/ia/questions.md', QUESTIONS_IA)(q)), 'rejouées le 2026-11-10')
+                          avec_ia(QUESTIONS_IA + QUESTION_PIEGEE), 'rejouées le 2026-11-10')
+    banc.refuse('livraison : une fonction d\'IA sans question piégée est refusée', avec_ia(QUESTIONS_IA), 'aucune question piégée')
+    banc.refuse('livraison : une IA qui suit la consigne cachée est refusée',
+                avec_ia(QUESTIONS_IA + QUESTION_PIEGEE.replace('| conforme |', '| à revoir |')), 'n\'est pas « conforme »')
+    banc.accepte('un modèle d\'IA absent des composants donne une alerte', avec_ia(QUESTIONS_IA + QUESTION_PIEGEE), 'modèle absent de docs/composants.md')
+    banc.accepte('une IA qui répond à partir de documents rappelle l\'avis de la cybersécurité',
+                 avec_ia(QUESTIONS_IA + QUESTION_PIEGEE, 'import faiss\n' + APPEL_IA + '\n\nMOTEUR = faiss\n'), 'droits vérifiés à chaque question', options=('--brouillon',))
+    banc.refuse('un modèle d\'IA qui exécute du code téléchargé est refusé',
+                ecrire('src/coeur/modele.py', 'def charger(lib, nom):\n    return lib.charger(nom, trust_remote_code=True)\n'), 'trust_remote_code')
+    banc.accepte('un outil sans IA n\'a rien de plus à fournir', lambda q: None, absent='Fonction d\'IA :')
     verifier('Fonction d\'IA : oui — questions-tests rejouées le 10/11/2026' in lire(projet / 'dist' / 'fiche-registre.txt'), 'la fiche du registre signale la fonction d\'IA')
     banc.accepte('des documents produits sans mention de traçabilité donnent une alerte',
                  ecrire('src/impression.js', 'function imprimer() { window.print(); }\n'), 'sans la mention')

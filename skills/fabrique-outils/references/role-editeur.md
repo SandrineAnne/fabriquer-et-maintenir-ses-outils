@@ -29,7 +29,15 @@ Quand un outil utilise une IA au moment où on s'en sert (modèle local, par exe
 - un **mode de secours sans IA**, annoncé à l'écran ;
 - des résultats présentés comme des **propositions** que l'agent vérifie (règle 3).
 
-Le contrôle exige les questions-tests pour une installation, et signale celles de plus d'un an.
+Une IA ne sait pas séparer ce qu'on lui demande de ce qu'elle lit. Une phrase cachée dans un document (blanc sur blanc dans un CV, par exemple) peut lui servir de consigne. Aucun filtre ne l'empêche à coup sûr ; l'outil est donc construit pour que cela reste sans effet :
+- **une question piégée** parmi les questions-tests : un document inventé qui contient une consigne cachée, et que l'IA ne doit pas suivre. Le texte invisible d'un document reçu est signalé à l'agent quand l'outil peut le voir ;
+- **l'IA ne décide ni d'un droit ni d'une action** : les droits sont vérifiés par le code, avant l'IA ; si sa réponse déclenche quelque chose, les actions possibles sont listées à l'avance, leurs paramètres vérifiés un par un, et une personne valide celles qui touchent quelqu'un ou ne se défont pas ;
+- **sa réponse est traitée comme un fichier reçu** : affichée avec `textContent`, jamais comme du HTML, une commande ou une requête ; pas de lien ni d'image chargés tout seuls (une adresse peut emporter des données) ;
+- **le modèle est un composant** : nom, version et source dans `docs/composants.md`, téléchargé chez son éditeur, empreinte notée, format qui n'exécute pas de code (`safetensors` ou `gguf` plutôt que `pickle`), version précédente gardée pour revenir en arrière. Il tourne sans accès au réseau.
+
+Une IA qui répond **à partir d'un ensemble de documents** : lire d'abord `ia-documentaire.md`.
+
+Le contrôle exige les questions-tests et la question piégée réussie pour une installation ; il signale celles de plus d'un an et un modèle absent des composants. Repères : guide de l'ANSSI sur les systèmes d'IA générative à enrichissement contextuel (ANSSI-PA-119, 13/10/2026).
 
 ## 5. Les retours des utilisateurs
 

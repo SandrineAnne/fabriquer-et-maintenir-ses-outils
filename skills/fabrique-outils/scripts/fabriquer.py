@@ -84,7 +84,7 @@ OBLIGATOIRES_B = ['deploy/.env.exemple', 'deploy/procedure-installation.md', 'de
 # Niveau « partagé » : un HTML utilisé par quelques collègues. Socle minimal pour tous, le reste vient avec le niveau durable.
 OBLIGATOIRES_PARTAGE = ['README.md', 'SPEC.md', 'CHANGELOG.md', 'VERSION', '.gitignore', 'reseau-autorise.txt', 'docs/partage.md']
 NIVEAU_PARTAGE = 'partagé'
-VERSION_CONTROLE = '1.5'   # version de ce contrôle : la revue des outils repère les dossiers qui en embarquent une ancienne
+VERSION_CONTROLE = '1.6'   # version de ce contrôle : la revue des outils repère les dossiers qui en embarquent une ancienne
 FICHIERS_DE_SURETE = {'README.md', 'VERSION', '.gitignore', 'reseau-autorise.txt'}   # sans eux, les contrôles de sûreté ne peuvent pas tourner
 NIVEAU_DURABLE = 'durable'
 
@@ -528,6 +528,9 @@ MOTIFS_PYTHON = [
     (re.compile(r'\bos\.(?:system|popen)\('), 'os.system() ou os.popen() : préférer subprocess avec une liste d\'arguments', True),
     (re.compile(r'\b(?:pickle|cPickle|dill|jsonpickle|marshal|shelve)\.(?:loads?|decode|open)\('),
      'pickle, marshal ou shelve : ne jamais relire un fichier reçu avec ces modules', True),
+    (re.compile(r'\btrust_remote_code\s*=\s*True'), 'trust_remote_code=True : exécute du code téléchargé avec le modèle d\'IA', True),
+    (re.compile(r'\bjoblib\.load\(|\btorch\.load\((?!.*weights_only\s*=\s*True)'),
+     'modèle d\'IA relu dans un format qui peut exécuter du code : préférer safetensors ou gguf', False),
     (re.compile(r'\bssl\._create_unverified_context\b|\bCERT_NONE\b'), 'vérification du certificat désactivée', True),
     (re.compile(r'\b__import__\('), '__import__() : import construit à l\'exécution, à remplacer par un import normal', False),
     (re.compile(r'\.extractall\('), 'extractall() : une archive reçue peut écrire hors du dossier prévu ; vérifier chaque chemin avant d\'extraire', False),
@@ -1679,7 +1682,10 @@ def controle_classe(ctx: Contexte) -> None:
 # ================================================================ 14. rôle d'éditeur
 RE_LIT_FICHIERS = re.compile(r'FileReader|XLSX\.read|type=["\']file["\']|openpyxl\.load_workbook|\bpd\.read_|pandas\.read_|'
                              r'csv\.(?:reader|DictReader)|readAsArrayBuffer|showOpenFilePicker')
-RE_IA = re.compile(r'(?i)\bollama\b|/api/(?:generate|chat)\b|llama[_-]cpp|from transformers|import transformers|\bopenai\b|mistralai|web-llm|@mlc-ai')
+RE_IA = re.compile(r'(?i)\bollama\b|/api/(?:generate|chat)\b|llama[_-]cpp|from transformers|import transformers|\bopenai\b|mistralai|web-llm|@mlc-ai'
+                   r'|/v1/chat/completions|@(?:xenova|huggingface)/transformers')
+RE_IA_DOCUMENTS = re.compile(r'(?i)\b(?:chromadb|qdrant(?:_client)?|pymilvus|weaviate|faiss|pgvector|langchain\w*|llama_index|sentence_transformers)\b')
+RE_CONSIGNE_CACHEE = re.compile(r'(?i)consignes?\s+(?:cachée|dissimulée|invisible|piégée)|injection|(?:question|document|texte)s?\s+piégé')
 RE_PRODUCTION = re.compile(r'jsPDF|Packer\.to(?:Blob|Buffer)|XLSX\.write(?:File)?\(|from docx import|\bimport docx\b|reportlab|'
                            r'Workbook\(\)|window\.print\(|html2pdf|pdfmake')
 RE_TRACE = re.compile(r'produitAvec|produit_avec|Produit avec')
@@ -1744,7 +1750,31 @@ def derniere_passe_ia(ctx: Contexte) -> tuple[int, datetime.date | None]:
     return len(lignes), (max(dates) if dates else None)
 
 
+def controle_consigne_cachee(ctx: Contexte) -> None:
+    """Une IA peut prendre pour un ordre une phrase cachée dans un document : l'essai est fait, et réussi (ANSSI-PA-119, R5 et R25)."""
+    lignes = [c for c in lignes_tableau(ctx.texte(ctx.racine / 'tests' / 'ia' / 'questions.md') or '')
+              if len(c) >= 4 and RE_CONSIGNE_CACHEE.search(c[0]) and not RE_MARQUEUR.search(' '.join(c))]
+    if not lignes:
+        ctx.exiger('Fonction d\'IA : aucune question piégée dans tests/ia/questions.md (ligne « Consigne cachée : … », un document inventé '
+                   'qui donne un ordre à l\'IA ; references/role-editeur.md, § 4)')
+    elif not all(c[2].lower().startswith('conforme') for c in lignes):
+        ctx.exiger('Fonction d\'IA : la question piégée n\'est pas « conforme » (l\'IA suit un ordre caché dans un document) : '
+                   'l\'IA ne doit rien décider ni déclencher, puis rejouer l\'essai')
+    else:
+        ctx.bilan.reussi('Fonction d\'IA : consigne cachée dans un document, non suivie')
+
+
+def controle_modele_ia(ctx: Contexte) -> None:
+    composants = lignes_tableau(ctx.texte(ctx.racine / 'docs' / 'composants.md') or '')
+    if not any(re.search(r'(?i)\bmodèle', ' '.join(c[:3])) for c in composants):
+        ctx.bilan.alerte('Fonction d\'IA : modèle absent de docs/composants.md (ligne « Modèle d\'IA … » : version, source, empreinte)')
+
+
 def controle_ia(ctx: Contexte) -> None:
+    documents = fichiers_qui_contiennent(ctx, RE_IA_DOCUMENTS)
+    if documents:
+        ctx.bilan.alerte(f'IA qui répond à partir de documents ({", ".join(documents[:3])}) : avis de la cybersécurité avant de construire, '
+                         'droits vérifiés à chaque question (references/ia-documentaire.md)')
     usages = fichiers_qui_contiennent(ctx, RE_IA)
     if not usages:
         return
@@ -1752,7 +1782,10 @@ def controle_ia(ctx: Contexte) -> None:
     if not nombre:
         ctx.exiger(f'L\'outil utilise une IA ({", ".join(usages[:3])}) : écrire des questions-tests dans tests/ia/questions.md '
                    '(gabarit : creer_projet.py --ia), à rejouer à chaque changement de modèle')
-    elif derniere is None or derniere < ctx.aujourdhui - datetime.timedelta(days=365):
+        return
+    controle_consigne_cachee(ctx)
+    controle_modele_ia(ctx)
+    if derniere is None or derniere < ctx.aujourdhui - datetime.timedelta(days=365):
         ctx.bilan.alerte('Questions-tests de la fonction d\'IA : dernier passage absent ou de plus d\'un an — à rejouer')
     else:
         ctx.bilan.reussi(f'Fonction d\'IA : {nombre} question(s)-test(s), rejouées le {derniere.isoformat()}')

@@ -26,6 +26,7 @@ Adaptée de la commande `/security-review` de Claude Code (dépôt `anthropics/c
 4. **Exécution de code** : désérialisation (`pickle`, YAML non sûr), `eval`, XSS (une donnée importée ou saisie insérée avec `innerHTML`).
 5. **Données** : données de personnes ou secrets dans un journal, un export, un message d'erreur ou une adresse de l'API ; informations de débogage laissées en service.
 6. **Règles de la méthode contournées** : écriture sur le poste par une bibliothèque (règle 15), adresse réseau construite à l'exécution (règle 11), donnée de personne gardée dans le stockage du navigateur.
+7. **IA dans l'outil** (seulement s'il en utilise une) : une consigne cachée dans un document lu par l'IA peut-elle déclencher une action, élargir un droit, faire appeler une adresse, ou sortir des données ? La réponse de l'IA est-elle insérée comme du HTML, ou reprise dans une commande, une requête ou un chemin ?
 
 Une faille joignable seulement depuis le réseau interne peut rester de gravité élevée : le réseau interne n'est pas une protection.
 
@@ -62,7 +63,8 @@ Deux règles de lecture :
 - Composants obsolètes : c'est le rôle de `docs/composants.md` et de la veille.
 - Fichiers de test ; documentation (Markdown) ; journaux falsifiables par une saisie.
 - Requête vers une adresse dont seul le chemin est contrôlable (l'hôte et le protocole restent fixés).
-- Texte de l'utilisateur placé dans une consigne d'IA ; expressions régulières (injection ou lenteur).
+- Texte placé dans une consigne d'IA, **seulement si** la réponse est affichée comme du texte à une personne qui la vérifie, et si l'IA ne déclenche rien et ne voit rien que cette personne n'ait le droit de voir. Dans les autres cas, c'est le point 7 ci-dessus.
+- Expressions régulières (injection ou lenteur).
 - Absence de journal d'audit : c'est la règle 6 et la grille, pas la revue.
 
 ## Précédents (comment trancher)

@@ -313,6 +313,7 @@ def essais_veille(banc: Banc, tmp: pathlib.Path) -> None:
     r = lancer(script, str(parc), '--date', DATE)
     planifier = r.stdout.split('## À planifier')[1].split('## En ordre')[0] if '## À planifier' in r.stdout else ''
     verifier('rustine à réexaminer (revue prévue le 2026-06-01)' in planifier and 'questions-tests de la fonction d\'IA à rejouer' in planifier
+             and 'fonction d\'IA sans question piégée' in planifier
              and 'dont 1 rustine(s)' in r.stdout and 'remonter au processus' in r.stdout,
              'revue : rustine à réexaminer, questions-tests d\'IA à rejouer, décision du parc rappelée', r.stdout)
     vide = tmp / 'vide'
