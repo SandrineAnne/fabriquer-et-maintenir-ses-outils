@@ -1,6 +1,6 @@
 # Fabriquer et maintenir ses outils maison — deux skills Claude
 
-**Version 0.8.0 · à essayer, critiquer, améliorer.**
+**Version 0.8.0 · utilisée chaque jour, améliorée avec vos retours.**
 
 > 🟢 **Utilisable dès maintenant.** La méthode sert chaque jour au Département du Loiret, où elle est née (il va bien, merci). Cette version publique y ajoute les repères de l'ANSSI, sans label ni certification. [Ce qui n'a pas encore été essayé](#ce-qui-nest-pas-encore-fait) est écrit.
 >
@@ -68,7 +68,7 @@ Les contournements connus sont rejoués par `autotest_surete.py`. Vous en trouve
 La méthode sert chaque jour, mais tout n’a pas été essayé, et nous le disons franchement :
 
 - les skills n’ont pas encore été éprouvées sur un vrai incident ;
-- les playbooks de déploiement ont été essayés sur un vrai Docker par un contributeur : quatre des six défauts relevés sont corrigés (santé du conteneur, retour arrière, rechargement de nginx, propriétaire du dossier des données), les autres restent à faire (ticket n° 4) ; la sauvegarde avant mise à jour et `playbook_retour.yaml` ne sont essayés qu’à blanc ;
+- les playbooks de déploiement ont été essayés sur un vrai Docker par un contributeur : quatre des six défauts relevés sont corrigés (santé du conteneur, retour arrière, rechargement de nginx, propriétaire du dossier des données), les autres restent à faire (ticket n° 4) ; la sauvegarde avant mise à jour, `playbook_retour.yaml`, la coupure d’urgence (`playbook_isoler.yaml`) et le durcissement de la 0.8.0 ne sont essayés qu’à blanc ;
 - les cas d’essai du comportement de Claude (`evals/evals.json`) n’ont pas encore été joués (`fiche_essais_claude.py` prépare la fiche) ;
 - l’assistant « Une question ? » et l’assistant du support ne savent que ce qui est écrit pour eux ;
 - la grille de vigilance est un modèle vide : chaque collectivité la remplit avec sa cybersécurité ;
