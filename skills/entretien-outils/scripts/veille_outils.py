@@ -155,6 +155,8 @@ def examiner_editeur(etat: Etat, aujourdhui: datetime.date) -> None:
         dates = [d for d in (lire_date(c[3]) for c in lignes_tableau(questions) if len(c) >= 4) if d]
         if not dates or max(dates) < aujourdhui - datetime.timedelta(days=365):
             etat.planifier.append('questions-tests de la fonction d\'IA à rejouer (plus d\'un an, ou jamais)')
+        if not re.search(r'(?im)^\|\s*[^|]*(?:consignes?\s+(?:cachée|dissimulée|invisible|piégée)|injection|piégé)', questions):
+            etat.planifier.append('fonction d\'IA sans question piégée (consigne cachée dans un document) : l\'ajouter à tests/ia/questions.md')
 
 
 RE_VALABLE = re.compile(r'''(?i)valables?\s+jusqu['’]?\s*(?:au|à)\s*:?\s*\**\s*(\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4})'''

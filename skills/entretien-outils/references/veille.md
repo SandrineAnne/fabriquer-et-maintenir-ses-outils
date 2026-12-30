@@ -27,6 +27,7 @@ Pour chaque outil qui a un dossier (README et VERSION), le script lit :
 - `docs/incidents.md` : incidents encore ouverts ;
 - `docs/derogations.md` : exceptions dont la date de revue est dépassée ;
 - `docs/fiche-dsi.md` : essai de restauration jamais fait ou de plus d'un an (format B) ; revue des comptes et des droits non datée ou de plus d'un an (formats B et D, sauf « sans objet ») ;
+- `tests/ia/questions.md` (outil qui utilise une IA) : questions-tests de plus d'un an, ou sans question piégée (consigne cachée dans un document) ;
 - le README : référent indiqué ou non ;
 - avec `--controler` : lance le `build/fabriquer.py` de chaque outil (contrôle complet, sans paquet) et signale ceux qui échouent.
 

@@ -25,6 +25,8 @@ De chaque outil, jamais d'une saisie à part.
 
 Seules les sections réellement remplies entrent : les mentions « À COMPLÉTER », les exemples `<…>` ou `…` et les choix non faits du modèle sont écartés. **Jamais embarquées** : la grille de vigilance (elle appartient à l'équipe cybersécurité) et les dérogations, ni comme document ni comme section de la SPEC. Un outil sans dossier n'apporte que sa fiche du support.
 
+**Page réservée au support et à la DSI.** Réunis, ces dossiers décrivent tout le parc : adresses, composants et versions, incidents. La déposer dans un dossier que seules ces personnes peuvent ouvrir, jamais sur un espace ouvert à tous ; revoir ces droits une fois par an. Pour les agents, l'assistant de chaque outil suffit.
+
 La fiche du support : `docs/support.md`, écrit à la fabrication (au moins cinq réponses ; modèle posé par `creer_projet.py`) et complété à chaque passage d'entretien. Le contrôle (`build/fabriquer.py`) :
 
 - vérifie que la fiche suit la version de l'outil (« Version documentée ») ;

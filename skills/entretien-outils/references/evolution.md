@@ -44,6 +44,7 @@ Une agence publie une nouvelle trame, un logiciel modifie son export. C'est l'é
 4. **Compatibilité** : un outil qui garde des données lit encore les anciennes (fichier de sauvegarde d'une version précédente converti, migration de base numérotée et rejouable) ; pour un outil sur serveur, « cloner, tester, puis produire » (fiche `scripts-exploitation.md` de la fabrique).
 5. `python3 scripts/nouvelle_version.py <dossier> evolution "Ce qui change pour les utilisateurs"` (ou `majeure`).
 5 bis. **Aide à jour** : guide et visite du tutoriel ; questions de l'assistant « Une question ? » et leurs questions d'essai (`tests/assistant/questions.md`) ; fiche du support (`docs/support.md`) : nouvelle réponse pour chaque nouveau message d'erreur ou cas, réponse qui ne vaut plus marquée « jusqu'à x.y » plutôt qu'effacée. Barème ou taux changé : nouvelle valeur et nouvelle date « valable jusqu'au », tests aux dates limites.
+5 ter. **IA de l'outil** (s'il en a une) : modèle ou réglage changé, toutes les questions-tests sont rejouées avant la livraison, question piégée comprise, et la version précédente du modèle est gardée.
 6. `python3 build/fabriquer.py` ; puis serveur de test, puis production, par une personne habilitée.
 7. **Faire connaître** : CHANGELOG en langage métier, encadré « Nouveautés » du tutoriel de prise en main, assistant du support régénéré (`assembler_support.py`), information de la cellule ; si l'outil peut maintenant servir à d'autres, le message de partage de la fabrique.
 
