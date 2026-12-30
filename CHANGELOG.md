@@ -1,5 +1,20 @@
 # Journal des versions
 
+## 0.8.0 — outils sur serveur durcis, attaque suspectée
+
+**Décembre 2026 : une vague d'intrusions touche des sites publics et privés français.** Les deux skills ont été reprises à partir de la note des services de l'État (C4, CERTFR-2026-CTI-011, 21/12/2026), du retour d'expérience de l'ANSSI sur les vols de données applicatives (octobre 2026) et de ses recommandations sur le code écrit par une IA (ANSSI-PA-102). **Tout concerne les outils sur serveur ; un fichier HTML, un outil sur poste ou un document Grist reçoit exactement les mêmes documents à remplir qu'avant.**
+
+- **Correction importante (entretien)** : la règle « remettre en marche avant de comprendre » poussait à redémarrer ou à restaurer pendant une attaque, donc à effacer les preuves et à rouvrir la porte. Nouveau parcours « attaque suspectée » : couper, prévenir, garder les traces, comprendre, reconstruire, rouvrir.
+- **Coupure d'urgence** : `playbook_isoler.yaml` retire l'adresse, met l'application en pause (mémoire gardée) et copie les traces avec leurs empreintes ; rien n'est effacé ; la reprise demande l'accord de la cybersécurité.
+- **Feu vert de production** (`docs/feu-vert.md`) : neuf vérifications faites par des personnes. Sans elles, l'outil reste sur le serveur de test et le playbook de déploiement refuse la production.
+- **Ce qui n'était qu'une alerte devient bloquant** : protections du conteneur (non root, lecture seule, mémoire et processus limités), réglages du frontal, paquets sans empreinte, programmes lancés à l'installation, connexion codée par l'IA, absence d'essai « un autre compte demande cette fiche et reçoit un refus ».
+- **Contre l'aspiration de données** : débit limité, seuils d'alerte et de blocage par personne dans la SPEC, journal des consultations gardé 6 mois hors du serveur (3 mois auparavant), sorties réseau bloquées et vérifiées.
+- **Revue de sécurité** faite par une session qui n'a pas écrit le code ; aspiration de données et relais vers le réseau interne ajoutés ; constats incertains transmis au relecteur humain.
+- **Veille** : chaque semaine et chaque mois pour les outils sur serveur ; délais de correction proposés ; `veille_outils.py` lit le feu vert, cherche plusieurs composants à la fois dans la nomenclature (`build/sbom.cdx.json`, CycloneDX) et liste ceux du parc (`--composants`). Un simple fichier HTML n'est plus signalé pour un changement qui ne le concerne pas.
+- **Contrôle `fabriquer.py` 1.7. Un outil sur serveur accepté avant sera refusé jusqu'à sa mise à niveau : c'est voulu.**
+
+Limites : la note du C4 a été lue à travers des sources secondaires, sa page n'étant pas accessible depuis l'espace de fabrication ; le réglage du frontal a été essayé avec un vrai nginx, mais les playbooks seulement avec un faux moteur de conteneurs ; les délais de correction et les durées de session sont des propositions de la skill, à valider par votre DSI ; aucune de ces mesures ne remplace un audit, ni la supervision, ni une équipe cybersécurité. L'ANSSI n'a pas relu ce travail.
+
 ## 0.7.0 — quand un outil utilise une IA
 
 **Les deux skills ont été comparées au guide de l'ANSSI « Recommandations de sécurité pour un système d'IA générative à enrichissement contextuel (RAG) »** (ANSSI-PA-119, 13/10/2026). Seuls les outils qui utilisent une IA sont concernés : rien de nouveau pour les autres, ni pour les deux assistants des skills, qui cherchent parmi des réponses écrites à l'avance sans rien générer.

@@ -1,7 +1,8 @@
 ---
 # Déploiement de {{TITRE}} (v{{VERSION}}) — à lancer depuis Semaphore (ou ansible-playbook).
 # Ordre : serveur de test d'abord, puis production, avec les mêmes fichiers.
-# Variables à donner au lancement : cible (hôte) ; moteur (podman par défaut, ou docker).
+# Variables à donner au lancement : cible (hôte) ; serveur (test ou production) ; moteur (podman par défaut, ou docker).
+# En production, il faut aussi feu_vert=<version> : la version validée dans docs/feu-vert.md, signée par les personnes habilitées.
 # Ce playbook ne crée et ne lit aucun secret : le fichier .env doit déjà exister sur le serveur.
 - name: Déployer {{TITRE}}
   hosts: "{{ cible }}"
@@ -27,6 +28,18 @@
     arreter_pour_sauvegarder: true       # copie des données application arrêtée : jamais une copie à moitié écrite
     commande_export_avant: ""            # base de données dans un conteneur : son export (pg_dump vers data/), lancé avant l'arrêt
   tasks:
+    - name: Le serveur est nommé (test ou production)
+      ansible.builtin.assert:
+        that: (serveur | default('')) in ['test', 'production']
+        fail_msg: "Dire où l'on déploie : serveur=test ou serveur=production."
+
+    - name: En production, le feu vert porte sur cette version
+      ansible.builtin.assert:
+        that: serveur == 'test' or (feu_vert | default('') | string) == app_version
+        fail_msg: >-
+          Production refusée : lancer avec feu_vert={{ app_version }} une fois docs/feu-vert.md rempli pour cette version
+          (relecture humaine, droits, coupure, restauration, sorties réseau, avis de la cybersécurité).
+
     - name: Le moteur de conteneurs est connu
       ansible.builtin.assert:
         that: moteur in ['podman', 'docker']

@@ -21,9 +21,10 @@ Ce que le script contrôle :
      outil durable : **revue de sécurité** de la version livrée (docs/revue-securite.md), sans constat ouvert ;
   6. aucun secret en dur, aucun fichier .env dans le dossier ;
   7. aucun appel réseau sortant hors de la liste déclarée et motivée dans reseau-autorise.txt ;
-  8. dépendances figées (requirements, package-lock, Dockerfile) ;
+  8. dépendances figées et vérifiées par empreinte (requirements, package-lock, Dockerfile) ; liste des composants (SBOM) dans build/ ;
   9. analyses quand les outils sont installés : ruff, bandit, pip-audit, npm audit, gitleaks, trivy (sur demande) ;
- 10. (format B) compose et vhost conformes au socle ; essai de restauration noté ;
+ 10. (format B) compose et vhost durcis ; connexion confiée à un composant éprouvé ; essais des droits ; coupure d'urgence ;
+     essai de restauration ; feu vert de production (docs/feu-vert.md) : sans lui, serveur de test seulement ;
  11. composants listés, avec une date de fin de support non dépassée ;
  12. exceptions à revoir, changements de périmètre non validés, décisions techniques notées ;
  13. outil réutilisable pas encore signalé à la cellule opérationnelle (alerte amicale, jamais bloquante) ;
@@ -84,7 +85,7 @@ OBLIGATOIRES_B = ['deploy/.env.exemple', 'deploy/procedure-installation.md', 'de
 # Niveau « partagé » : un HTML utilisé par quelques collègues. Socle minimal pour tous, le reste vient avec le niveau durable.
 OBLIGATOIRES_PARTAGE = ['README.md', 'SPEC.md', 'CHANGELOG.md', 'VERSION', '.gitignore', 'reseau-autorise.txt', 'docs/partage.md']
 NIVEAU_PARTAGE = 'partagé'
-VERSION_CONTROLE = '1.6'   # version de ce contrôle : la revue des outils repère les dossiers qui en embarquent une ancienne
+VERSION_CONTROLE = '1.7'   # version de ce contrôle : la revue des outils repère les dossiers qui en embarquent une ancienne
 FICHIERS_DE_SURETE = {'README.md', 'VERSION', '.gitignore', 'reseau-autorise.txt'}   # sans eux, les contrôles de sûreté ne peuvent pas tourner
 NIVEAU_DURABLE = 'durable'
 
@@ -127,6 +128,7 @@ class Contexte:
     bilan: Bilan = dataclasses.field(default_factory=Bilan)
     version: str | None = None
     images: list[str] = dataclasses.field(default_factory=list)
+    manques_production: list[str] = dataclasses.field(default_factory=list)
     _textes: dict[Chemin, str | None] = dataclasses.field(default_factory=dict)
     _est_texte: dict[Chemin, bool] = dataclasses.field(default_factory=dict)
     _hotes: set[str] | None = None
@@ -316,7 +318,7 @@ def ecarts_documents(ctx: Contexte, version: str) -> list[str]:
     cibles = [ctx.racine / 'README.md', *sorted((ctx.racine / 'docs').glob('*.md')), *sorted((ctx.racine / 'deploy').glob('*.md'))]
     for p in cibles:
         texte = ctx.texte(p)
-        if texte is None or ctx.rel(p) == REVUE:          # la revue porte sa propre version, contrôlée à part
+        if texte is None or ctx.rel(p) in (REVUE, FEU_VERT):          # la revue et le feu vert portent leur propre version, contrôlée à part
             continue
         m = RE_VERSION_DOC.search(texte)
         if not m:
@@ -536,11 +538,22 @@ MOTIFS_PYTHON = [
     (re.compile(r'\.extractall\('), 'extractall() : une archive reçue peut écrire hors du dossier prévu ; vérifier chaque chemin avant d\'extraire', False),
     (re.compile(r'\brender_template_string\('), 'render_template_string() : ne jamais y passer un texte saisi ou importé', False),
     (re.compile(r'host\s*=\s*["\']0\.0\.0\.0["\']'), 'écoute sur 0.0.0.0 : l\'outil doit n\'écouter qu\'en local, derrière le frontal', False),
-    (re.compile(r'Access-Control-Allow-Origin["\']?\s*[,:=]\s*["\']\*'), 'Access-Control-Allow-Origin « * » : toute page web pourrait appeler l\'outil', False),
+    (re.compile(r'Access-Control-Allow-Origin["\']?\s*\]?\s*[,:=]\s*["\']\*|\ballow_origins\s*=\s*\[\s*["\']\*'),
+     'origine « * » acceptée : toute page web pourrait appeler l\'outil', True),
+    (re.compile(r'\bverify_signature["\']?\s*[:=]\s*False|\balgorithms?\s*=\s*\[?\s*["\']none["\']', re.I),
+     'signature d\'un jeton de connexion non vérifiée : n\'importe qui peut se faire passer pour un autre', True),
+    (re.compile(r'(?i)\b\w*(?:token|jeton|secret|session|mot_de_passe|password|cle)\w*\s*=[^#\n]*\brandom\.(?:choices?|randint|random|sample|randrange|getrandbits)\('),
+     'jeton ou mot de passe tiré avec random (prévisible) : utiliser le module secrets', True),
+    (re.compile(r'(?<![\w.])(?:open|send_file|FileResponse)\([^)\n]*\brequest\.'),
+     'fichier ouvert à partir d\'un nom reçu : on peut lire tout le serveur ; retrouver le fichier par son numéro, dans un dossier fixe', True),
+    (re.compile(r'\b(?:requests|httpx)\.(?:get|post|put|request)\([^)\n]*\brequest\.|\burlopen\([^)\n]*\brequest\.'),
+     'adresse reçue d\'un utilisateur puis appelée par le serveur : il servirait de relais vers le réseau interne', True),
+    (re.compile(r'\btempfile\.mktemp\('), 'tempfile.mktemp() : utiliser NamedTemporaryFile ou mkstemp', True),
     (re.compile(r'\byaml\.load\((?!.*Safe)'), 'yaml.load sans SafeLoader : utiliser yaml.safe_load', True),
     (re.compile(r'verify\s*=\s*False'), 'verify=False : vérification du certificat désactivée', True),
     (re.compile(r'\.execute(?:many)?\(\s*f["\']|\.execute(?:many)?\([^)\n]*["\']\s+(?:%|\+)\s*\w'),
      'requête SQL construite avec du texte : utiliser une requête paramétrée', True),
+    (re.compile(r'\.run\([^)\n]*\bdebug\s*=\s*True'), 'serveur lancé avec debug=True : la page d\'erreur permet d\'exécuter du code', True),
     (re.compile(r'\bdebug\s*=\s*True'), 'debug=True : mode débogage à ne pas livrer', False),
     (re.compile(r'\betree\.(?:parse|fromstring|XML)\((?!.*parser\s*=)'),
      'lecture XML d\'un fichier reçu : désactiver les entités externes (XMLParser(resolve_entities=False, no_network=True)) ou utiliser defusedxml', False),
@@ -1112,6 +1125,9 @@ def controle_csp(ctx: Contexte) -> None:
 
 
 # ================================================================ 8. dépendances figées
+RE_SOURCE_DOUTEUSE = re.compile(r'--extra-index-url|--trusted-host|\bgit\+|\bhttp://')
+
+
 def controle_requirements(ctx: Contexte) -> list[Chemin]:
     fichiers = [p for p in ctx.fichiers(extensions={'.txt'}) if re.fullmatch(r'requirements[\w.-]*\.txt', p.name)]
     for p in fichiers:
@@ -1123,8 +1139,22 @@ def controle_requirements(ctx: Contexte) -> list[Chemin]:
         elif paquets:
             ctx.bilan.reussi(f'{ctx.rel(p)} : {len(paquets)} dépendance(s), toutes figées')
         if paquets and '--hash=' not in (ctx.texte(p) or ''):
-            ctx.bilan.alerte(f'{ctx.rel(p)} : pas d\'empreintes (--hash) ; les ajouter protège contre un paquet remplacé')
+            (ctx.exiger if ctx.format in ('B', 'C') else ctx.bilan.alerte)(
+                f'{ctx.rel(p)} : pas d\'empreintes (--hash) ; sans elles, un paquet remplacé par un pirate s\'installe sans bruit '
+                '(pip-compile --generate-hashes)')
+        douteuses = [ligne for ligne in lignes if RE_SOURCE_DOUTEUSE.search(ligne)]
+        if douteuses:
+            ctx.bilan.erreur(f'{ctx.rel(p)} : source de paquets non maîtrisée ({", ".join(douteuses[:3])}) ; un seul dépôt officiel, en HTTPS')
     return fichiers
+
+
+def paquets_npm(ctx: Contexte, verrou: Chemin) -> dict[str, dict]:
+    """Paquets d'un package-lock.json, par nom (dossier « node_modules/ » retiré) ; vide si le fichier est illisible."""
+    try:
+        paquets = json.loads(ctx.texte(verrou) or '{}').get('packages', {})
+    except (json.JSONDecodeError, AttributeError):
+        return {}
+    return {nom.split('node_modules/')[-1]: v for nom, v in paquets.items() if nom and isinstance(v, dict)}
 
 
 def controle_package_json(ctx: Contexte) -> list[Chemin]:
@@ -1142,9 +1172,18 @@ def controle_package_json(ctx: Contexte) -> list[Chemin]:
             ctx.exiger(f'Dépendances non figées — {ctx.rel(p)} sans package-lock.json (lancer npm install puis livrer le verrou)')
         elif verrou.exists():
             verrous.append(verrou)
+            sans = [nom for nom, v in paquets_npm(ctx, verrou).items() if v.get('resolved') and not v.get('integrity')]
+            if sans:
+                ctx.exiger(f'{ctx.rel(verrou)} : {len(sans)} paquet(s) sans empreinte « integrity » ({", ".join(sans[:3])}) ; refaire le verrou')
     return verrous
 
 
+# Les paquets piégés agissent surtout au moment de leur installation : versions vérifiées par empreinte, aucun programme lancé.
+INSTALLATIONS_RISQUEES = (
+    (r'(?m)^(?!\s*#).*\bnpm\s+(?:install|i|add)\b', '« npm install » : écrire « npm ci --ignore-scripts » (versions du verrou, aucun programme d\'installation lancé)'),
+    (r'(?m)^(?!\s*#).*\bnpm\s+ci\b(?!.*--ignore-scripts)', '« npm ci » sans « --ignore-scripts » : un paquet piégé s\'exécuterait dès son installation'),
+    (r'(?m)^(?!\s*#).*\bpip3?\s+install\b(?!.*--require-hashes)', '« pip install » sans « --require-hashes » : rien ne vérifie le paquet reçu'),
+)
 RE_FROM = re.compile(r'(?im)^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)')
 
 
@@ -1165,9 +1204,12 @@ def controle_dockerfiles(ctx: Contexte) -> None:
             fautes.append('secret écrit dans le Dockerfile')
         for faute in fautes:
             ctx.bilan.erreur(f'Dockerfile — {ctx.rel(p)} : {faute}')
+        for motif, conseil in INSTALLATIONS_RISQUEES:
+            if re.search(motif, texte):
+                ctx.exiger(f'Dockerfile — {ctx.rel(p)} : {conseil}')
         utilisateurs = re.findall(r'(?im)^\s*USER\s+(\S+)', texte)
         if (not utilisateurs or utilisateurs[-1] in ('root', '0')) and not ctx.derogation_notee('non root', 'user'):
-            ctx.bilan.alerte(f'Dockerfile — {ctx.rel(p)} : l\'application tourne en root (ajouter USER, ou noter l\'exception)')
+            ctx.exiger(f'Dockerfile — {ctx.rel(p)} : l\'application tourne en root (ajouter USER, ou noter l\'exception)')
         if not fautes:
             ctx.bilan.reussi(f'{ctx.rel(p)} : image de base figée, aucun secret')
 
@@ -1368,17 +1410,19 @@ def fautes_service(ctx: Contexte, nom: str, bloc: list[str]) -> list[str]:
 
 
 def conseils_service(ctx: Contexte, nom: str, bloc: list[str]) -> None:
-    """Durcissements attendus par défaut : absents, ils demandent une exception notée."""
+    """Durcissements exigés : absents, ils bloquent la livraison, sauf exception notée dans docs/derogations.md."""
     texte = '\n'.join(bloc)
     if not re.search(r'(?m)^\s+healthcheck:', texte):
-        ctx.bilan.alerte(f'{nom} : pas de healthcheck')
+        ctx.exiger(f'{nom} : pas de healthcheck')
     if not re.search(r'(?m)^\s+(mem_limit|mem_reservation):|resources:', texte):
-        ctx.bilan.alerte(f'{nom} : pas de limite mémoire')
+        ctx.exiger(f'{nom} : pas de limite mémoire')
+    if not re.search(r'(?m)^\s+pids_limit:|\bpids:', texte):
+        ctx.bilan.alerte(f'{nom} : pas de limite du nombre de processus (pids_limit)')
     for mot, motif in DURCISSEMENTS:
         if not re.search(motif, texte) and not ctx.derogation_notee(mot):
-            ctx.bilan.alerte(f'{nom} : « {mot} » absent et aucune exception notée dans docs/derogations.md')
+            ctx.exiger(f'{nom} : « {mot} » absent et aucune exception notée dans docs/derogations.md')
     if not re.search(r'(?m)^\s+user:', texte) and not ctx.derogation_notee('non root', 'user'):
-        ctx.bilan.alerte(f'{nom} : pas d\'utilisateur non root et aucune exception notée')
+        ctx.exiger(f'{nom} : pas d\'utilisateur non root et aucune exception notée')
 
 
 def controle_compose(ctx: Contexte) -> None:
@@ -1403,6 +1447,16 @@ def controle_compose(ctx: Contexte) -> None:
         ctx.bilan.reussi(f'Compose conforme au socle ({len(services)} service(s))')
 
 
+ATTENDUS_VHOST = (
+    ('X-Content-Type-Options', 'le navigateur ne devine pas le type d\'un fichier'), ('Strict-Transport-Security', 'HTTPS obligatoire'),
+    ('Content-Security-Policy', 'limite ce qu\'une injection peut faire'), ('client_max_body_size', 'taille maximale des dépôts'),
+    ('limit_req', 'débit par adresse : freine l\'aspiration des données et les essais de mots de passe'))
+INTERDITS_VHOST = (
+    (r'(?m)^(?!\s*#).*\bssl_protocols\b[^;]*(?:SSLv|TLSv1(?:\.1)?(?=[\s;]))', 'protocoles de chiffrement dépassés (seulement TLSv1.2 et TLSv1.3)'),
+    (r'(?m)^(?!\s*#)\s*autoindex\s+on', '« autoindex on » : la liste des fichiers est visible'),
+)
+
+
 def controle_vhost(ctx: Contexte) -> None:
     vhosts = sorted((ctx.racine / 'deploy').glob('*.conf'))
     if not vhosts:
@@ -1414,11 +1468,15 @@ def controle_vhost(ctx: Contexte) -> None:
         if not re.search(r'(?m)^\s*deny\s+all\s*;', texte) and not ctx.derogation_notee('ouverture externe', 'accès externe'):
             ctx.bilan.erreur(f'{vhost.name} : pas de « deny all » (réseau interne). Une ouverture externe est une décision écrite : '
                              'noter « ouverture externe » dans docs/derogations.md et lire references/ouverture-externe.md')
-        for entete in ('X-Content-Type-Options', 'Strict-Transport-Security', 'Content-Security-Policy'):
-            if entete not in texte:
-                ctx.bilan.alerte(f'{vhost.name} : en-tête {entete} absent')
-        if 'client_max_body_size' not in texte:
-            ctx.bilan.alerte(f'{vhost.name} : taille maximale des dépôts (client_max_body_size) non fixée')
+        for attendu, role in ATTENDUS_VHOST:
+            if not re.search(rf'(?m)^(?!\s*#).*\b{attendu}\b', texte) and not ctx.derogation_notee(attendu):
+                ctx.exiger(f'{vhost.name} : « {attendu} » absent ({role})')
+        for motif, faute in INTERDITS_VHOST:
+            if re.search(motif, texte):
+                ctx.bilan.erreur(f'{vhost.name} : {faute}')
+        csp = re.search(r'Content-Security-Policy\s+"([^"]*)"', texte)
+        if csp and re.search(r"(?:script-src|default-src)[^;]*'unsafe-(?:inline|eval)'", csp.group(1)):
+            ctx.bilan.alerte(f'{vhost.name} : la CSP autorise des scripts écrits dans la page (« unsafe-inline » ou « unsafe-eval ») : elle n\'arrête plus une injection')
 
 
 def controle_restauration(ctx: Contexte) -> None:
@@ -1433,10 +1491,107 @@ def controle_restauration(ctx: Contexte) -> None:
         ctx.bilan.reussi(f'Sauvegarde : restauration essayée le {date.isoformat()}')
 
 
+FEU_VERT = 'docs/feu-vert.md'
+VERIFICATIONS_FEU_VERT = {'FV-1': 'relecture humaine', 'FV-2': 'droits essayés avec deux comptes', 'FV-3': 'double facteur',
+                          'FV-4': 'coupure d\'urgence essayée', 'FV-5': 'restauration depuis une copie hors du serveur',
+                          'FV-6': 'sorties réseau bloquées', 'FV-7': 'journal hors du serveur, 6 mois', 'FV-8': 'composants sans faille connue',
+                          'FV-9': 'avis de la cybersécurité'}
+SANS_OBJET_ADMIS = {'FV-2', 'FV-3'}
+
+
+def verification_faite(ctx: Contexte, numero: str, cases: list[str]) -> bool:
+    """Date de moins d'un an, personne nommée par sa fonction (jamais Claude), preuve écrite ; « sans objet » motivé là où il est admis."""
+    quand, par, preuve = cases[2], cases[3].strip().lower(), cases[4].strip().lower()
+    if not preuve or preuve.startswith('à faire') or RE_MARQUEUR.search(' '.join(cases)):
+        return False
+    if quand.lower().startswith('sans objet'):
+        return numero in SANS_OBJET_ADMIS
+    date = lire_date(quand)
+    return bool(date and ctx.aujourdhui - datetime.timedelta(days=365) <= date <= ctx.aujourdhui
+                and par and not par.startswith('à faire') and not re.search(r'\bclaude\b|\bia\b', par))
+
+
+def manques_feu_vert(ctx: Contexte) -> list[str]:
+    """Ce qui interdit encore la production d'un outil sur serveur. Vide : feu vert complet pour la version livrée."""
+    texte = ctx.texte(ctx.racine / FEU_VERT)
+    if texte is None:
+        return [f'{FEU_VERT} absent (gabarit : remettre_a_niveau.py ou creer_projet.py)']
+    lignes = {c[0]: c for c in lignes_tableau(texte) if len(c) >= 5}
+    manques = [f'{numero} {libelle}' for numero, libelle in VERIFICATIONS_FEU_VERT.items()
+               if numero not in lignes or not verification_faite(ctx, numero, lignes[numero])]
+    validee = re.search(r'\d+\.\d+\.\d+', champ_fiche(texte, 'Version validée') or '')
+    if not validee or validee.group(0) != ctx.version:
+        manques.append(f'version validée : {validee.group(0) if validee else "aucune"}, pas {ctx.version}')
+    return manques
+
+
+def controle_feu_vert(ctx: Contexte) -> None:
+    ctx.manques_production = manques_feu_vert(ctx)
+    if ctx.manques_production:
+        ctx.bilan.alerte(f'Serveur de test seulement : production interdite tant qu\'il manque {len(ctx.manques_production)} vérification(s) '
+                         f'dans {FEU_VERT} — ' + ' ; '.join(ctx.manques_production))
+    else:
+        ctx.bilan.reussi(f'Feu vert de production complet pour la version {ctx.version}')
+
+
+RE_CONNEXION_MAISON = re.compile(r'\b(?:bcrypt|bcryptjs|argon2|PasswordHasher|pbkdf2_hmac|generate_password_hash|check_password_hash|'
+                                 r'password_hash|password_verify|passport-local)\b')
+
+
+def controle_connexion_et_droits(ctx: Contexte) -> None:
+    """Connexion confiée à un composant éprouvé (ANSSI-PA-102, R31) ; refus d'accès essayés dès qu'il y a des comptes."""
+    maison = fichiers_qui_contiennent(ctx, RE_CONNEXION_MAISON, EXT_PYTHON | EXT_WEB | EXT_PHP)
+    if maison and not ctx.derogation_notee('comptes locaux'):
+        ctx.exiger(f'Mots de passe gérés par l\'outil ({", ".join(maison[:3])}) : la connexion ne se fait pas coder par une IA. Passer par le '
+                   'portail ou l\'annuaire (socle technique, § 4) ; sinon, exception « comptes locaux » décidée par la cybersécurité')
+    comptes = champ_fiche(ctx.texte(ctx.racine / 'docs' / 'fiche-dsi.md') or '', 'Comptes et droits') or ''
+    if comptes.strip().lower().startswith('sans objet'):
+        return
+    essais = [p for p in ctx.fichiers(extensions=EXT_PYTHON | EXT_WEB) if p.relative_to(ctx.racine).parts[0] == 'tests'
+              and re.search(r'(?i)\b(?:def\s+test_|test\(\s*["\']|it\(\s*["\'])[^\n(]*(?:droit|acc[eè]s|autoris|refus)', ctx.texte(p) or '')]
+    if essais:
+        ctx.bilan.reussi('Essais des droits présents (refus d\'accès)')
+    else:
+        ctx.exiger('Comptes : aucun essai des droits dans tests/ (test_droits_… : un compte ne lit, n\'exporte ni ne modifie la fiche d\'un autre, '
+                   'même en changeant le numéro). Outil sans compte : écrire « sans objet » dans docs/fiche-dsi.md')
+
+
+def nomenclature(ctx: Contexte) -> dict:
+    """Liste des composants au format CycloneDX (SBOM) : répond en une minute à « quels outils contiennent ce paquet ? »."""
+    trouves: dict[tuple[str, str], dict] = {}
+    def ajouter(genre: str, nom: str, version: str, purl: str | None = None) -> None:
+        if nom and version:
+            trouves.setdefault((nom.lower(), version), {'type': genre, 'name': nom, 'version': version, **({'purl': purl} if purl else {})})
+    for p in ctx.fichiers(extensions={'.txt', '.json'}):
+        if re.fullmatch(r'requirements[\w.-]*\.txt', p.name):
+            for nom, version in re.findall(r'(?m)^\s*([A-Za-z0-9][\w.-]*)(?:\[[^\]]*\])?==([\w.+!-]+)', ctx.texte(p) or ''):
+                ajouter('library', nom, version, f'pkg:pypi/{nom.lower().replace("_", "-")}@{version}')
+        elif p.name == 'package-lock.json':
+            for nom, v in paquets_npm(ctx, p).items():
+                ajouter('library', nom, str(v.get('version', '')), f'pkg:npm/{nom.replace("@", "%40")}@{v.get("version", "")}')
+    for image in ctx.images:
+        nom, _, version = image.partition('@') if '@' in image else image.rpartition(':')
+        ajouter('container', nom, version)
+    for cases in lignes_tableau(ctx.texte(ctx.racine / 'docs' / 'composants.md') or ''):
+        if len(cases) >= 2 and not RE_MARQUEUR.search(' '.join(cases)):
+            ajouter('application', cases[0], cases[1])
+    return {'bomFormat': 'CycloneDX', 'specVersion': '1.6', 'version': 1,
+            'metadata': {'component': {'type': 'application', 'name': ctx.racine.name, 'version': ctx.version or '0'}},
+            'components': [trouves[cle] for cle in sorted(trouves)]}
+
+
+def ecrire_nomenclature(ctx: Contexte) -> None:
+    (ctx.racine / 'build' / 'sbom.cdx.json').write_text(json.dumps(nomenclature(ctx), ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+
+
 def controle_integration(ctx: Contexte) -> None:
     controle_compose(ctx)
     controle_vhost(ctx)
     controle_restauration(ctx)
+    controle_connexion_et_droits(ctx)
+    if not (ctx.racine / 'deploy' / 'playbook_isoler.yaml').exists():
+        ctx.exiger('Coupure d\'urgence absente : deploy/playbook_isoler.yaml (gabarit du socle), pour couper l\'outil en une minute')
+    controle_feu_vert(ctx)
 
 
 # ================================================================ 11. composants
@@ -1691,10 +1846,10 @@ RE_PRODUCTION = re.compile(r'jsPDF|Packer\.to(?:Blob|Buffer)|XLSX\.write(?:File)
 RE_TRACE = re.compile(r'produitAvec|produit_avec|Produit avec')
 
 
-def fichiers_qui_contiennent(ctx: Contexte, motif: re.Pattern) -> list[str]:
+def fichiers_qui_contiennent(ctx: Contexte, motif: re.Pattern, extensions: set[str] | None = None) -> list[str]:
     """Fichiers du code de l'outil (hors briques communes, module de prise en main et bibliothèques embarquées) qui contiennent le motif."""
     trouves = []
-    for p in ctx.fichiers_code(EXT_PYTHON | EXT_WEB):
+    for p in ctx.fichiers_code(extensions or EXT_PYTHON | EXT_WEB):
         relatif = ctx.rel(p)
         if '/briques/' in f'/{relatif}' or p.name in MODULE_PRISE_EN_MAIN:
             continue
@@ -1960,6 +2115,8 @@ def statut_transmission(ctx: Contexte) -> str:
         return 'À retravailler avant installation'
     if ctx.brouillon:
         return 'Brouillon : pas encore transmissible'
+    if ctx.manques_production:
+        return f'Serveur de test seulement : production interdite ({len(ctx.manques_production)} vérification(s) du feu vert manquante(s))'
     return 'Installable avec réserves' if bilan.alertes else 'Prêt à installer'
 
 
@@ -2881,6 +3038,8 @@ def main(argv: list[str]) -> int:
     paquet = None
     if not ctx.bilan.erreurs and not options.sans_paquet and ctx.version:
         ecrire_inventaire(ctx)
+        if ctx.niveau == NIVEAU_DURABLE and ctx.format != 'D':
+            ecrire_nomenclature(ctx)
         paquet = fabriquer_paquet(ctx)
     ecrire_bilan(ctx, paquet)
     ecrire_dossier(ctx, paquet)

@@ -6,10 +6,12 @@ Un outil vieillit même quand personne n'y touche : ses composants perdent leur 
 
 | Rythme | Quoi | Qui |
 |---|---|---|
+| **Chaque semaine** (outils sur serveur) | Alertes du CERT-FR croisées avec les composants du parc (`veille_outils.py --composants`) | Cellule ou cybersécurité ; tâche programmée possible |
+| **Chaque mois** (outils sur serveur) | `playbook_check.yaml`, analyse des composants et des images (`pip-audit`, `npm audit`, `trivy`), ce qui est joignable d'Internet, comptes et exports anormaux | Chef de projet, exploitation |
 | Chaque trimestre | Revue automatique de tous les outils (`veille_outils.py`) | Responsable du parc |
 | Chaque semestre | Outils de classe 1 : restauration, composants, mode dégradé essayé, usage | Cellule, chefs de projet, référents |
-| Une fois par an | Journée d'entretien : chaque outil passe par cette skill ; revue du parc | Cellule, référents, DSI |
-| À tout moment | Faille annoncée : `veille_outils.py --chercher` | Cellule, DSI, cybersécurité |
+| Une fois par an | Journée d'entretien : chaque outil passe par cette skill ; revue du parc ; coupure d'urgence rejouée, feu vert renouvelé (outils sur serveur) | Cellule, référents, DSI |
+| À tout moment | Faille annoncée : `veille_outils.py --chercher`, délais ci-dessous ; signe d'attaque : `attaque-suspectee.md` | Cellule, DSI, cybersécurité |
 | Après chaque version d'un outil | Assistant du support régénéré (`assembler_support.py`) ; la revue le rappelle avec `--base-support` | Cellule |
 | Avant chaque 1er janvier (et à chaque texte qui change un barème) | Barèmes, taux et plafonds datés « valable jusqu'au » : la revue les signale 60 jours avant | Référents métier |
 | À chaque nouvelle version de Claude, et à chaque changement des skills | Cas d'essai des deux skills rejoués à la main (`fiche_essais_claude.py`), fiche rangée dans `evals/passages/` | Cellule |
@@ -24,6 +26,7 @@ La revue signale aussi : un **barème périmé** (à traiter maintenant : les r�
 
 Pour chaque outil qui a un dossier (README et VERSION), le script lit :
 - `docs/composants.md` : support terminé (à traiter maintenant), fin dans moins de 6 mois (à planifier), date absente ou illisible ;
+- `docs/feu-vert.md` (format B) : vérifications manquantes, de plus d'un an, ou faites pour une autre version → à traiter maintenant ;
 - `docs/incidents.md` : incidents encore ouverts ;
 - `docs/derogations.md` : exceptions dont la date de revue est dépassée ;
 - `docs/fiche-dsi.md` : essai de restauration jamais fait ou de plus d'un an (format B) ; revue des comptes et des droits non datée ou de plus d'un an (formats B et D, sauf « sans objet ») ;
@@ -45,8 +48,9 @@ Pour les outils à comptes (serveur, Grist), la journée sert aussi à la revue 
 
 ## Quand une faille est annoncée
 
-1. `python3 scripts/veille_outils.py <dossier des outils> --chercher <composant>` (par exemple `php`, `node`, `brotli`, `nginx`) : liste les outils dont les composants, dépendances ou images mentionnent ce nom.
-2. Pour chacun : version concernée ? exposée sur le réseau ? Si oui, une correction (parcours 3, version x.y.z) : mise à jour du composant, tests, `fabriquer.py`, test puis production.
+1. `python3 scripts/veille_outils.py <dossier des outils> --chercher <composant>` (par exemple `php`, `node`, `brotli`, `nginx`) : liste les outils dont les composants, dépendances, images ou nomenclature (`build/sbom.cdx.json`) mentionnent ce nom ; plusieurs noms : `--chercher nginx,openssl`.
+2. Pour chacun : version concernée ? joignable d'Internet ? **déjà exploitée ?** Le délai se lit dans le tableau « Quand une faille est annoncée » de `defense-serveur.md` (skill de fabrication) ; faille exploitée sur un outil joignable d'Internet : **couper d'abord**, corriger ensuite, et chercher des traces de passage (`attaque-suspectee.md`), car le correctif n'expulse pas un attaquant déjà entré.
+   Puis une correction (parcours 3, version x.y.z) : mise à jour du composant, tests, `fabriquer.py`, test puis production.
 3. Croiser avec les relevés automatiques sur les serveurs (playbooks de contrôle de l'exploitation) : la liste des outils et le relevé des serveurs se complètent.
 
 ## En tâche programmée (facultatif)
@@ -54,6 +58,12 @@ Pour les outils à comptes (serveur, Grist), la journée sert aussi à la revue 
 Une tâche programmée trimestrielle peut lancer la revue et envoyer le rapport à la cellule. Exemple de consigne :
 
 > Lance `python3 <chemin de la skill>/scripts/veille_outils.py <dossier des outils> --controler --sortie revue-outils.md`. Si le code de sortie vaut 1, envoie à la cellule opérationnelle le contenu de la rubrique « À traiter maintenant », en trois lignes par outil, sans aucune donnée de personne. Sinon, envoie une ligne : « Revue trimestrielle des outils : rien à traiter. »
+
+Chaque semaine, pour les outils sur serveur :
+
+> Lance `python3 <chemin de la skill>/scripts/veille_outils.py <dossier des outils> --composants`. Cherche sur cert.ssi.gouv.fr les alertes et avis publiés depuis sept jours. Pour chaque composant concerné, relance le script avec `--chercher <nom>`. Réponds en trois lignes par outil touché : composant et version, faille exploitée ou non, délai à tenir. Dis ce que tu n'as pas pu lire. Sinon, une ligne : « Alertes de la semaine : aucun outil touché. »
+
+Cette tâche ne remplace pas l'abonnement de l'équipe cybersécurité aux alertes du CERT-FR : une semaine peut être trop longue.
 
 ## Ce qui relève aussi de la veille
 

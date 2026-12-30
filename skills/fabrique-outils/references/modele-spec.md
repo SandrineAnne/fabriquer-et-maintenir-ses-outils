@@ -38,6 +38,7 @@ Source : transcription du JJ/MM/AAAA (<nom du fichier>), anonymisée
 - Sorties (formats ; un export ouvert est toujours prévu) :
 - Stockage : aucun | navigateur (confort seulement) | serveur de la collectivité
 - Sensibilité : aucune | interne | personnelle | sensible (santé, social, enfance, RH, finances)
+- Usage normal et limites (outil sur serveur avec des données partagées) : <fiches consultées par personne et par jour> · alerte au-delà de <…> · blocage au-delà de <…> · qui peut exporter, et combien de lignes
 - Logiciels en jeu : <logiciel existant, ce que l'outil remplace ou contourne, mode d'échange : aucun | dépôt de fichiers | import | interface du logiciel> (le mode d'échange compte dans la grille : connexion à un logiciel)
 
 ## 6. Format retenu et pourquoi

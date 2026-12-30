@@ -86,6 +86,21 @@ REVUE = """# Revue de sécurité — demo
 | N° | Fichier:ligne | Gravité | Catégorie | Ce qui ne va pas | Scénario d'exploitation | Correction | Statut |
 |---|---|---|---|---|---|---|---|
 """
+TEST_DROITS = """def autorise(service_agent, service_dossier):
+    return service_agent == service_dossier
+
+
+def test_droits_un_agent_ne_lit_pas_le_dossier_d_un_autre_service():
+    assert not autorise('A', 'B')
+"""
+FEU_VERT = """# Feu vert de production — demo
+
+- Version validée : 0.1.0
+- Ouverture : interne
+
+| N° | Vérification | Fait le | Par (fonction) | Preuve |
+|---|---|---|---|---|
+""" + ''.join(f'| FV-{n} | vérification {n} | 12/11/2026 | ingénieur sécurité | compte rendu {n} |\n' for n in range(1, 10))
 CONSTAT = "| RS-01 | src/coeur/regles.py:3 | Élevée | droits | Le dossier est lu sans vérifier le service | Un agent lit le dossier d'un autre service | Vérifier le service sur le serveur | {statut} |\n"
 
 
@@ -157,6 +172,8 @@ def completer(projet: pathlib.Path) -> None:
     ecrire('src/accueil.html', page())(projet)
     if (projet / 'docs' / 'revue-securite.md').exists():
         ecrire('docs/revue-securite.md', REVUE)(projet)
+    if (projet / 'docs' / 'feu-vert.md').exists():
+        ecrire('tests/test_droits.py', TEST_DROITS)(projet)
 
 
 class Banc:
@@ -253,13 +270,17 @@ def essais_projet_vierge_puis_complet(projet: pathlib.Path) -> None:
              'la fiche du registre est écrite, remplie depuis le dossier', fiche_registre)
 
 
+def sans_essai_des_droits(projet: pathlib.Path) -> None:
+    (projet / 'tests' / 'test_droits.py').unlink()
+
+
 def essais_tests(banc: Banc) -> None:
     print('\n— Exécution des tests')
     banc.refuse('un test en échec est refusé', remplacer('tests/test_regles.py', '== 3', '== 4'), 'Tests en échec')
     banc.refuse('des tests sans fonction « test_ » sont refusés',
-                ecrire('tests/test_regles.py', '# RG-01 RG-02\nassert True\n'), 'Aucun test n\'a tourné')
+                lambda q: (sans_essai_des_droits(q), ecrire('tests/test_regles.py', '# RG-01 RG-02\nassert True\n')(q)), 'Aucun test n\'a tourné')
     banc.refuse('un dossier tests/ sans test exécutable est refusé',
-                lambda q: ((q / 'tests' / 'test_regles.py').unlink(), ecrire('tests/donnees.json', '{"RG-01": 1, "RG-02": 2}')(q)),
+                lambda q: (sans_essai_des_droits(q), (q / 'tests' / 'test_regles.py').unlink(), ecrire('tests/donnees.json', '{"RG-01": 1, "RG-02": 2}')(q)),
                 'Aucun test exécutable')
     banc.refuse('--sans-tests est refusé pour une livraison', lambda _: None, 'exige des tests', options=('--sans-tests',))
     banc.accepte('--sans-tests est accepté en brouillon, et signalé', lambda _: None, 'Tests non exécutés',
@@ -329,11 +350,25 @@ def essais_code(banc: Banc) -> None:
                     ecrire('src/coeur/inconnu.py', 'def f():\n    return valeur_jamais_definie\n'), 'ruff')
 
 
+def verrou_npm(empreinte: str):
+    paquet = '"node_modules/leftpad": {"version": "1.0.0", "resolved": "https://registry.npmjs.org/leftpad/-/leftpad-1.0.0.tgz"' + empreinte + '}'
+    return lambda q: (ecrire('package.json', '{"name": "demo", "version": "0.1.0", "dependencies": {"leftpad": "1.0.0"}}\n')(q),
+                      ecrire('package-lock.json', '{"name": "demo", "lockfileVersion": 3, "packages": {"": {"name": "demo"}, ' + paquet + '}}\n')(q))
+
+
 def essais_dependances(banc: Banc, chemin_vide: dict) -> None:
     print('\n— Dépendances et images')
     banc.refuse('une dépendance Python non figée est refusée', ecrire('requirements.txt', 'flask>=3.0\n'), 'non figées')
     banc.accepte('des dépendances figées sont acceptées (sans outil d\'analyse)',
-                 ecrire('requirements.txt', 'flask==3.0.3\n'), 'toutes figées', env=chemin_vide)
+                 ecrire('requirements.txt', 'flask==3.0.3 \\\n    --hash=sha256:' + 'ab12' * 16 + '\n'), 'toutes figées', env=chemin_vide)
+    banc.refuse('une dépendance figée mais sans empreinte est refusée sur un serveur', ecrire('requirements.txt', 'flask==3.0.3\n'), 'pas d\'empreintes', env=chemin_vide)
+    banc.refuse('un second dépôt de paquets est refusé',
+                ecrire('requirements.txt', '--extra-index-url https://pypi.exemple.org/simple\nflask==3.0.3 --hash=sha256:' + 'ab12' * 16 + '\n'), 'source de paquets non maîtrisée', env=chemin_vide)
+    banc.refuse('un verrou npm sans empreinte est refusé', verrou_npm(''), 'sans empreinte', env=chemin_vide)
+    banc.accepte('un verrou npm avec ses empreintes est accepté', verrou_npm(', "integrity": "sha512-abc"'), absent='sans empreinte', env=chemin_vide)
+    for commande, mot in (('npm install', 'npm ci'), ('npm ci', '--ignore-scripts'), ('pip install flask', '--require-hashes')):
+        banc.refuse(f'« {commande} » est refusé dans un Dockerfile', ecrire('deploy/Dockerfile', f'FROM python:3.12.8-slim\nRUN {commande}\nUSER 10001\n'), mot)
+    banc.accepte('« npm ci --ignore-scripts » est accepté', ecrire('deploy/Dockerfile', 'FROM node:22.12.0-slim\nRUN npm ci --ignore-scripts\nUSER 10001\n'), absent='npm ci » sans')
     banc.refuse('un package.json sans verrou est refusé',
                 ecrire('package.json', '{"name": "demo", "version": "0.1.0", "dependencies": {"leftpad": "1.0.0"}}\n'), 'package-lock.json')
     banc.refuse('un Dockerfile sur une image « latest » est refusé',
@@ -343,7 +378,7 @@ def essais_dependances(banc: Banc, chemin_vide: dict) -> None:
                 ecrire('deploy/Dockerfile', 'FROM python:3.12.8-slim\nENV APP_SECRET=Zx9pLm22qq\nUSER 10001\n'), 'secret écrit dans le Dockerfile')
     banc.accepte('un Dockerfile à étapes, figé et non root, est accepté',
                  ecrire('deploy/Dockerfile', 'FROM python:3.12.8-slim AS base\nFROM base\nENV KEYCLOAK_URL=x\nUSER 10001\n'), 'image de base figée')
-    banc.accepte('un Dockerfile en root donne une alerte', ecrire('deploy/Dockerfile', 'FROM python:3.12.8-slim\n'), 'tourne en root')
+    banc.refuse('un Dockerfile en root est refusé', ecrire('deploy/Dockerfile', 'FROM python:3.12.8-slim\n'), 'tourne en root')
 
 
 def essais_socle(banc: Banc) -> None:
@@ -376,6 +411,68 @@ def essais_socle(banc: Banc) -> None:
     banc.refuse('une ouverture externe sans décision écrite (pas de deny all) est refusée', remplacer(vhost, 'deny all;', ''), 'deny all')
     banc.accepte('un essai de restauration daté est reconnu',
                  substituer('docs/fiche-dsi.md', r'(?m)^(- Dernier essai de restauration[^:\n]*:).*$', r'\1 02/11/2026'), 'restauration essayée')
+
+
+def essais_defense_serveur(banc: Banc) -> None:
+    print('\n— Outil sur serveur : durcissement, droits, connexion, feu vert de production')
+    compose, vhost = 'deploy/compose.yaml', 'deploy/demo-outil.conf'
+    for mot, motif in (('read_only', r'(?m)^ +read_only:.*\n'), ('non root', r'(?m)^ +user:.*\n'), ('no-new-privileges', r'(?m)^ +- no-new-privileges.*\n'),
+                       ('healthcheck', r'(?m)^ +healthcheck:'), ('mémoire', r'(?m)^ +mem_limit:.*\n')):
+        banc.refuse(f'compose : protection « {mot} » retirée sans exception, refusé', substituer(compose, motif, '' if mot != 'healthcheck' else '    x-sante:'), mot)
+        banc.accepte(f'brouillon : « {mot} » manquant est signalé sans bloquer', substituer(compose, motif, '' if mot != 'healthcheck' else '    x-sante:'), mot, options=('--brouillon',))
+    exception = '\n| read_only | volume temporaire | l\'image écrit dans son dossier | Responsable | 2026-11-13 | 2027-03-31 | cybersécurité |\n'
+    banc.accepte('la même protection retirée avec une exception notée est acceptée',
+                 lambda q: (substituer(compose, r'(?m)^ +read_only:.*\n', '')(q),
+                            (q / 'docs' / 'derogations.md').write_text(lire(q / 'docs' / 'derogations.md').rstrip('\n') + exception, encoding='utf-8')))
+    for mot in ('limit_req', 'client_max_body_size', 'Content-Security-Policy', 'Strict-Transport-Security'):
+        banc.refuse(f'vhost sans « {mot} » refusé', substituer(vhost, rf'(?m)^.*\b{mot}\b.*\n', ''), mot)
+    banc.refuse('vhost : protocole TLS 1.0 refusé', remplacer(vhost, 'ssl_protocols TLSv1.2', 'ssl_protocols TLSv1 TLSv1.2'), 'dépassés')
+    banc.refuse('vhost : liste des fichiers visible refusée', remplacer(vhost, 'server_tokens off;', 'autoindex on;'), 'autoindex')
+    banc.accepte('vhost du gabarit : protocoles TLS 1.2 et 1.3 acceptés', lambda _: None, absent='dépassés')
+    banc.refuse('un outil à comptes sans essai des droits est refusé', sans_essai_des_droits, 'aucun essai des droits')
+    banc.accepte('un outil sans compte n\'a pas d\'essai des droits à fournir',
+                 lambda q: (sans_essai_des_droits(q), substituer('docs/fiche-dsi.md', r'(?m)^(- Comptes et droits :).*$', r'\1 sans objet')(q)), absent='essai des droits')
+    maison = ecrire('src/coeur/connexion.py', 'import bcrypt\n\n\ndef verifier(saisi, garde):\n    return bcrypt.checkpw(saisi, garde)\n')
+    banc.refuse('une connexion écrite par l\'IA est refusée', maison, 'ne se fait pas coder par une IA')
+    banc.refuse('coupure d\'urgence retirée : refusé', lambda q: (q / 'deploy' / 'playbook_isoler.yaml').unlink(), 'Coupure d\'urgence absente')
+    for libelle, code, mot in (
+            ('jeton tiré avec random', 'import random\n\n\ndef f():\n    jeton = str(random.randint(0, 999999))\n    return jeton\n', 'module secrets'),
+            ('signature de jeton non vérifiée', 'def f(jwt, j):\n    return jwt.decode(j, options={"verify_signature": False})\n', 'jeton de connexion'),
+            ('fichier ouvert d\'après un nom reçu', 'def f(request):\n    return open(request.args["nom"]).read()\n', 'nom reçu'),
+            ('adresse reçue appelée par le serveur', 'def f(requests, request):\n    return requests.get(request.args["url"], timeout=3)\n', 'relais'),
+            ('serveur lancé en mode débogage', 'def f(app):\n    app.run(debug=True)\n', 'exécuter du code'),
+            ('origine « * » acceptée', 'def f(CORS, app):\n    CORS(app, allow_origins=["*"])\n', 'origine')):
+        banc.refuse(f'{libelle} : refusé', ecrire('src/coeur/faille.py', code), mot)
+    banc.accepte('un tirage au hasard sans rapport avec la sécurité est accepté',
+                 ecrire('src/coeur/tirage.py', 'import random\n\n\ndef f(lignes):\n    return random.choice(lignes)\n'), absent='module secrets')
+    feu = lambda texte: ecrire('docs/feu-vert.md', texte)  # noqa: E731
+    banc.accepte('gabarit non rempli : neuf vérifications manquantes, production interdite', lambda _: None, 'production interdite tant qu\'il manque 10')
+    banc.accepte('feu vert complet : production possible', feu(FEU_VERT), 'Feu vert de production complet')
+    ligne = '| FV-1 | vérification 1 | 12/11/2026 | ingénieur sécurité | compte rendu 1 |'
+    for libelle, neuve, mot in (('signée par Claude', ligne.replace('ingénieur sécurité', 'Claude, deux passes'), 'FV-1 relecture humaine'),
+                                ('« sans objet » là où ce n\'est pas admis', ligne.replace('12/11/2026', 'sans objet'), 'FV-1 relecture humaine'),
+                                ('de plus d\'un an', ligne.replace('12/11/2026', '12/10/2025'), 'FV-1 relecture humaine'),
+                                ('datée dans le futur', ligne.replace('12/11/2026', '12/12/2026'), 'FV-1 relecture humaine'),
+                                ('sans preuve', ligne.replace('compte rendu 1', ''), 'FV-1 relecture humaine')):
+        banc.accepte(f'vérification {libelle} : elle ne compte pas', feu(FEU_VERT.replace(ligne, neuve)), mot, absent='Feu vert de production complet')
+    banc.accepte('feu vert d\'une version précédente : il ne vaut plus', feu(FEU_VERT.replace('validée : 0.1.0', 'validée : 0.0.9')), 'version validée : 0.0.9, pas 0.1.0')
+    banc.accepte('droits et double facteur « sans objet » avec une raison : admis',
+                 feu(FEU_VERT.replace('| FV-2 | vérification 2 | 12/11/2026 |', '| FV-2 | vérification 2 | sans objet |')), 'Feu vert de production complet')
+
+
+def essais_legerete(tmp: pathlib.Path) -> None:
+    print('\n— Un outil simple reste léger')
+    for fmt in ('A', 'C', 'D'):
+        r = run('creer_projet.py', f'leger-{fmt.lower()}', '--format', fmt, '--dest', str(tmp))
+        projet = tmp / f'leger-{fmt.lower()}'
+        textes = ' '.join(p.read_text(encoding='utf-8') for p in projet.rglob('*.md'))
+        verifier(r.returncode == 0 and not any(m in textes for m in ('playbook_isoler', 'seuils d\'alerte', 'À creuser', 'Usage normal', '<!-- serveur'))
+                 and not (projet / 'docs' / 'feu-vert.md').exists() and not (projet / 'deploy').exists(),
+                 f'format {fmt} : aucune rubrique propre aux serveurs', r.stdout + r.stderr)
+    run('creer_projet.py', 'complet-b', '--format', 'B', '--dest', str(tmp))
+    textes = ' '.join(p.read_text(encoding='utf-8') for p in (tmp / 'complet-b').rglob('*.md'))
+    verifier(all(m in textes for m in ('playbook_isoler', 'seuils d\'alerte', 'À creuser', 'Usage normal et limites')) and '<!-- serveur' not in textes,
+             'format B : toutes les rubriques, sans repère resté dans le texte')
 
 
 def essais_reseau(banc: Banc) -> None:
@@ -841,13 +938,18 @@ def essais_niveaux(tmp: pathlib.Path) -> None:
              'sans --brouillon, le même projet est « à retravailler » et le dossier le dit')
     completer(projet)
     r = fabriquer(projet)
-    verifier(r.returncode == 0 and 'Installable avec réserves' in lire(projet / 'dist' / 'dossier-transmission.md'),
-             'un projet durable complet est « installable avec réserves » tant que l\'essai de restauration manque')
+    verifier(r.returncode == 0 and 'Serveur de test seulement : production interdite' in lire(projet / 'dist' / 'dossier-transmission.md'),
+             'un projet durable complet va au serveur de test, jamais en production sans feu vert', r.stdout)
+    ecrire('docs/feu-vert.md', FEU_VERT)(projet)
     substituer('docs/fiche-dsi.md', r'(?m)^(- Dernier essai de restauration[^:\n]*:).*$', r'\1 02/11/2026')(projet)
     substituer('docs/partage.md', r'(?m)^(- Potentiel de réutilisation[^:\n]*:).*$', r'\1 non')(projet)
     r = fabriquer(projet)
     verifier('Statut : Prêt à installer' in r.stdout or 'Statut : Installable avec réserves' in r.stdout,
-             'le statut est affiché à l\'écran', r.stdout)
+             'feu vert complet : le statut « installable » est affiché à l\'écran', r.stdout)
+    sbom = json.loads(lire(projet / 'build' / 'sbom.cdx.json'))
+    verifier(sbom['bomFormat'] == 'CycloneDX' and {'nginx', 'Python'} <= {c['name'] for c in sbom['components']} and all(c['version'] for c in sbom['components']),
+             'la liste des composants (SBOM CycloneDX) part dans le paquet', str(sbom))
+    verifier(fabriquer(projet).returncode == 0, 'le contrôle rejoué avec cette liste passe toujours')
 
 
 def main() -> int:
@@ -863,6 +965,7 @@ def main() -> int:
         essais_code(banc)
         essais_dependances(banc, chemin_vide)
         essais_socle(banc)
+        essais_legerete(tmp)
         essais_reseau(banc)
         essais_suivi(banc, chemin_vide)
         essais_editeur(banc, tmp)
@@ -872,6 +975,7 @@ def main() -> int:
         essais_dates(banc)
         essais_assistant_support(banc)
         essais_revue_securite(banc)
+        essais_defense_serveur(banc)
         essais_format_a(tmp)
         essais_format_c(tmp)
         essais_niveaux(tmp)

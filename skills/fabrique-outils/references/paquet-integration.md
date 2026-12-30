@@ -15,6 +15,9 @@ Objectif : une fois l'outil validé en test, la DSI le pose en production sans r
 | `deploy/playbook_deploy.yaml` (suite) | format B | sauvegarde le dossier `data`, le compose, le vhost et la version en service avant chaque mise à jour (`sauvegardes/`, 5 gardées) ; dossier des données à l'utilisateur du conteneur |
 | `deploy/playbook_check.yaml` | format B | contrôle en lecture seule après déploiement, version en service comprise |
 | `deploy/playbook_retour.yaml` | format B | retour à la version précédente, données comprises, depuis la dernière sauvegarde ; rien n'est effacé (`data.abandonnee_<date>`) |
+| `deploy/playbook_isoler.yaml` | format B | coupure d'urgence : adresse retirée, application en pause, traces copiées, rien d'effacé ; reprise avec l'accord de la cybersécurité |
+| `docs/feu-vert.md` | format B | neuf vérifications humaines avant la production |
+| `build/sbom.cdx.json` | durable | nomenclature des composants (CycloneDX), pour savoir en une minute quels outils sont touchés par une faille |
 | `docs/support.md` | durable | fiche du support : une réponse par symptôme, chaque code d'erreur couvert ; réservée à la DSI |
 | `build/support.json` | durable | la fiche du support lue par le contrôle, pour l'assistant du support (skill d'entretien) |
 | `build/inventaire.json` | tous | inventaire de non-régression de la version livrée (et de la précédente) |
@@ -41,16 +44,16 @@ Le dossier de transmission existe dès le premier contrôle : l'agent peut l'env
 1. **Jalon 1** : `python3 scripts/creer_projet.py <nom> --format A|B|C|D --titre "…"` dès que la SPEC est lancée.
 2. **En cours de route** : `python3 build/fabriquer.py --brouillon` pour voir où l'on en est (les champs « À COMPLÉTER » ne bloquent pas).
 3. **Jalon 3** : `python3 build/fabriquer.py`. S'il refuse, corriger puis relancer. Ne jamais contourner le contrôle : s'il faut une exception, la noter dans `docs/derogations.md`.
-4. **Mise en service (format B)** : donner à la DSI le zip et la fiche. Elle (ou la cellule) lance `playbook_deploy.yaml` depuis Semaphore sur le serveur de test, puis `playbook_check.yaml`, puis recommence en production. Avant la production, elle relit le compose, le vhost et les playbooks : ils ont été écrits par une IA à partir des gabarits du socle.
+4. **Mise en service (format B)** : donner à la DSI le zip et la fiche. Elle (ou la cellule) lance `playbook_deploy.yaml` depuis Semaphore sur le serveur de test, puis `playbook_check.yaml`, puis remplit le feu vert et recommence en production. Avant la production, elle relit le compose, le vhost et les playbooks : ils ont été écrits par une IA à partir des gabarits du socle.
 
 ## Mise en service avec Semaphore
 
-- Les playbooks demandent une variable `cible` (hôte de test, puis hôte de production) et, si le serveur est sous Docker, `moteur=docker` (par défaut : `podman`). Les fichiers à poser (`compose.yaml`, vhost, `.env.exemple`) sont pris à côté du playbook : le dossier `deploy/` se dépose tel quel dans votre dépôt Ansible et se lance par une tâche Semaphore ; adapter le nom des groupes d'hôtes à l'inventaire réel.
+- Les playbooks demandent une variable `cible` (hôte de test, puis hôte de production), `playbook_deploy.yaml` demande aussi `serveur` (`test` ou `production`, avec `feu_vert=<version>` en production) et, si le serveur est sous Docker, `moteur=docker` (par défaut : `podman`). Les fichiers à poser (`compose.yaml`, vhost, `.env.exemple`) sont pris à côté du playbook : le dossier `deploy/` se dépose tel quel dans votre dépôt Ansible et se lance par une tâche Semaphore ; adapter le nom des groupes d'hôtes à l'inventaire réel.
 - Le déploiement attend que l'adresse de santé réponde ; s'il échoue, la procédure de retour arrière est dans `deploy/procedure-installation.md`.
 - Aucun secret ne passe par le playbook : s'il manque `/data/apps/<nom>/.env` ou s'il est ouvert à d'autres que root, le déploiement s'arrête avec un message qui dit quoi faire.
 - Le vhost n'est posé automatiquement que si `deploy_vhost: true` ; l'emplacement diffère selon le serveur (voir `environnement-collectivite.md`).
-- Les contrôles du playbook de vérification : conteneur démarré, redémarrage automatique actif, image avec version précise, port à l'écoute sur 127.0.0.1 seulement, `.env` en 600, réponse locale de l'application, version en service (si `verifier_version=true`), configuration nginx valide.
-- Statut : les deux playbooks sont joués de bout en bout par `scripts/essai_playbooks.py` avec un faux moteur de conteneurs (Podman puis Docker), pannes provoquées comprises ; **ils n'ont pas encore tourné sur un vrai serveur**. Au premier usage sur le serveur de test, relire le résultat avec la cellule et corriger les gabarits si besoin.
+- Les contrôles du playbook de vérification : conteneur démarré, redémarrage automatique actif, image avec version précise, port à l'écoute sur 127.0.0.1 seulement, `.env` en 600, application non root, sorties vers Internet bloquées, réponse locale de l'application, version en service (si `verifier_version=true`), configuration nginx valide.
+- Statut : les playbooks sont joués de bout en bout par `scripts/essai_playbooks.py` avec un faux moteur de conteneurs (Podman puis Docker), pannes provoquées comprises ; **ils n'ont pas encore tourné sur un vrai serveur**. Au premier usage sur le serveur de test, relire le résultat avec la cellule et corriger les gabarits si besoin.
 
 ## Inscription dans la supervision et schéma d'infrastructure
 

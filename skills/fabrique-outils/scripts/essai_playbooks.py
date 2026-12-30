@@ -8,6 +8,7 @@ locale. Vérifie qu'ils réussissent avec Podman et avec Docker, et qu'ils écho
 (image « latest », redémarrage automatique absent, .env trop ouvert, mauvaise version, moteur inconnu).
 Vérifie aussi la sauvegarde avant mise à jour (données et fichiers, application arrêtée, 5 gardées), le propriétaire
 du dossier des données, et le retour arrière (playbook_retour.yaml) qui remet les données sans rien effacer.
+Vérifie enfin le refus de la production sans feu vert et la coupure d'urgence (playbook_isoler.yaml).
 Cet essai ne remplace pas le premier déploiement sur le serveur de test : il évite d'y découvrir une faute de syntaxe.
 Code de sortie 0 si tout est bon.
 """
@@ -38,7 +39,14 @@ exit "${FAUX_NGINX_RC:-0}"
 FAUX_MOTEUR = """#!/bin/sh
 # Faux moteur de conteneurs : répond aux seules questions posées par les playbooks.
 case "$*" in
-  *State.Status*) echo running ;;
+  *State.Status*) if [ -s "$FAUX_ETAT" ]; then cat "$FAUX_ETAT"; else echo running; fi ;;
+  *State.Pid*) echo "${FAUX_PID:-4242}" ;;
+  *Config.User*) echo "${FAUX_USER-10001:10001}" ;;
+  pause*) [ -z "$FAUX_PAUSE_IMPOSSIBLE" ] || exit 1; echo paused > "$FAUX_ETAT"; echo "$*" >> "$FAUX_JOURNAL" ;;
+  unpause*|start*) echo running > "$FAUX_ETAT"; echo "$*" >> "$FAUX_JOURNAL" ;;
+  stop*) echo exited > "$FAUX_ETAT"; echo "$*" >> "$FAUX_JOURNAL" ;;
+  logs*) echo "ligne du journal" ;;
+  diff*) echo "C /tmp" ;;
   *State.Health*)                          # FAUX_SANTE : état de santé (vide = pas de vérification de santé)
     if [ -n "$FAUX_DEMARRAGE" ] && [ ! -e "$FAUX_DEMARRAGE" ]; then : > "$FAUX_DEMARRAGE"; echo starting
     else printf '%s\\n' "${FAUX_SANTE-healthy}"; fi ;;
@@ -46,8 +54,14 @@ case "$*" in
   *Config.Image*) echo "${FAUX_IMAGE:-docker.io/library/nginx:1.27.3}" ;;
   tag*) echo "$*" >> "$FAUX_ETIQUETTES" ;;
   compose*) echo "$0 $*" >> "$FAUX_JOURNAL" ;;
+  inspect*) echo '[{"Id": "abc"}]' ;;
   *) echo "appel inattendu : $*" >&2; exit 3 ;;
 esac
+"""
+FAUX_NSENTER = """#!/bin/sh
+# Faux nsenter : FAUX_SORTIE=ouverte fait croire que le conteneur atteint Internet.
+case "$*" in *" true") exit 0 ;; esac
+[ "$FAUX_SORTIE" = ouverte ]
 """
 echecs: list[str] = []
 
@@ -91,19 +105,21 @@ def preparer(tmp: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, dict[str, s
     for nom in ('podman', 'docker'):
         (faux / nom).write_text(FAUX_MOTEUR, encoding='utf-8')
     (faux / 'nginx').write_text(FAUX_NGINX, encoding='utf-8')
+    (faux / 'nsenter').write_text(FAUX_NSENTER, encoding='utf-8')
     for outil in faux.iterdir():
         outil.chmod(0o755)
     (appli / '.env').write_text('APP_SECRET=essai\n', encoding='utf-8')
     (appli / '.env').chmod(0o600)
     env = {**os.environ, 'PATH': f'{faux}{os.pathsep}{os.environ["PATH"]}', 'FAUX_JOURNAL': str(tmp / 'journal.txt'),
            'FAUX_ETIQUETTES': str(tmp / 'etiquettes.txt'), 'FAUX_NGINX': str(tmp / 'nginx.txt'), 'FAUX_DEMARRAGE': '',
+           'FAUX_ETAT': str(tmp / 'etat.txt'), 'FAUX_PAUSE_IMPOSSIBLE': '',
            'ANSIBLE_NOCOLOR': '1', 'ANSIBLE_LOCALHOST_WARNING': 'False'}
     return tmp / 'demo' / 'deploy', appli, env
 
 
 def jouer(playbook: pathlib.Path, appli: pathlib.Path, port: int, env: dict[str, str], *variables: str) -> subprocess.CompletedProcess:
     commande = ['ansible-playbook', '-i', 'localhost,', '-c', 'local', '-e', 'cible=localhost', '-e', 'ansible_become=false',
-                '-e', f'app_dir={appli}', '-e', f'port_local={port}', '-e', f'uid_conteneur={os.getuid()}']
+                '-e', 'serveur=test', '-e', f'app_dir={appli}', '-e', f'port_local={port}', '-e', f'uid_conteneur={os.getuid()}']
     for variable in variables:
         commande += ['-e', variable]
     return subprocess.run([*commande, str(playbook)], capture_output=True, text=True, env=env, check=False)
@@ -122,10 +138,22 @@ def essais(deploy: pathlib.Path, appli: pathlib.Path, port: int, env: dict[str, 
     print('\n— Pannes provoquées : le contrôle doit échouer')
     pannes = (('une image « latest » est refusée', {'FAUX_IMAGE': 'nginx:latest'}, ()),
               ('un redémarrage automatique absent est refusé', {'FAUX_RESTART': 'no'}, ()),
+              ('une application lancée en root est refusée', {'FAUX_USER': ''}, ()),
+              ('des sorties ouvertes vers Internet sont refusées', {'FAUX_SORTIE': 'ouverte'}, ()),
+              ('une sortie impossible à essayer est refusée, jamais supposée bloquée', {'FAUX_PID': '0'}, ()),
               ('une version en service différente est refusée', {}, ('verifier_version=true', 'version_attendue=9.9.9')))
     for libelle, env_plus, variables in pannes:
         r = jouer(controle, appli, port, {**env, **env_plus}, *variables)
         verifier(r.returncode != 0, libelle, r.stdout)
+    r = jouer(controle, appli, port, {**env, 'FAUX_SORTIE': 'ouverte'}, 'sorties_bloquees_exigees=false')
+    verifier(r.returncode == 0 and 'OUVERT' in r.stdout, 'avec une exception, le contrôle passe mais dit que les sorties sont ouvertes', r.stdout)
+    print('\n— Test ou production')
+    verifier(jouer(deploiement, appli, port, env, 'serveur=ailleurs').returncode != 0, 'un serveur ni test ni production est refusé')
+    r = jouer(deploiement, appli, port, env, 'serveur=production')
+    verifier(r.returncode != 0 and 'Production refusée' in r.stdout, 'la production est refusée sans feu vert', r.stdout)
+    verifier(jouer(deploiement, appli, port, env, 'serveur=production', 'feu_vert=0.0.9').returncode != 0, 'le feu vert d\'une autre version ne vaut pas')
+    r = jouer(deploiement, appli, port, env, 'serveur=production', 'feu_vert=0.1.0')
+    verifier(r.returncode == 0, 'la production est acceptée avec le feu vert de la version', r.stdout)
     (appli / '.env').chmod(0o644)
     verifier(jouer(controle, appli, port, env).returncode != 0, 'un fichier .env lisible par tous est refusé')
     verifier(jouer(deploiement, appli, port, env).returncode != 0, 'le déploiement s\'arrête si .env est trop ouvert')
@@ -136,6 +164,7 @@ def essais(deploy: pathlib.Path, appli: pathlib.Path, port: int, env: dict[str, 
     essais_nginx(deploiement, appli, port, env)
     essais_sauvegarde(deploiement, appli, port, env)
     essais_retour(deploy / 'playbook_retour.yaml', deploiement, appli, port, env)
+    essais_isoler(deploy / 'playbook_isoler.yaml', appli, port, env)
 
 
 def vider(env: dict[str, str], *cles: str) -> None:
@@ -271,6 +300,35 @@ def essais_retour(retour: pathlib.Path, deploiement: pathlib.Path, appli: pathli
         r = jouer(retour, vide, port, env)
         verifier(r.returncode != 0 and 'Aucune sauvegarde avant-maj' in r.stdout and not any(vide.iterdir()),
                  'sans sauvegarde avant-maj : arrêt clair, rien n\'est touché', r.stdout)
+
+
+def essais_isoler(isoler: pathlib.Path, appli: pathlib.Path, port: int, env: dict[str, str]) -> None:
+    print('\n— Coupure d\'urgence (playbook_isoler.yaml)')
+    vhosts = appli / 'vhosts-isoler'
+    vhosts.mkdir()
+    vhost = vhosts / 'demo.conf'
+    vhost.write_text('server {}\n', encoding='utf-8')
+    options = (f'vhost={vhost}',)
+    avant = (appli / 'data' / 'saisies.txt').read_text(encoding='utf-8')
+    vider(env, 'FAUX_JOURNAL', 'FAUX_NGINX', 'FAUX_ETAT')
+    r = jouer(isoler, appli, port, env, *options)
+    preuves = sorted((appli / 'preuves').glob('*'))
+    noms = {p.name for p in preuves[-1].iterdir()} if preuves else set()
+    verifier(r.returncode == 0 and not vhost.exists() and (vhosts / 'demo.conf.isole').exists() and lignes(env, 'FAUX_NGINX') == ['-t', '-s reload'],
+             'l\'adresse web est retirée et nginx rechargé', r.stdout)
+    verifier(lignes(env, 'FAUX_JOURNAL') == ['pause demo-app'], 'l\'application est mise en pause : ni arrêt, ni redémarrage', str(lignes(env, 'FAUX_JOURNAL')))
+    verifier({'demo-app.journal.txt', 'demo-app.etat.json', 'demo-app.fichiers-modifies.txt', 'empreintes.sha256'} <= noms
+             and oct(preuves[-1].stat().st_mode & 0o777) == '0o700', 'journal, état et fichiers modifiés copiés avec leurs empreintes, en accès réservé', str(noms))
+    verifier((appli / 'data' / 'saisies.txt').read_text(encoding='utf-8') == avant and 'NE PAS redémarrer' in r.stdout, 'les données ne bougent pas, et la suite est dite', r.stdout)
+    vider(env, 'FAUX_JOURNAL')
+    verifier(jouer(isoler, appli, port, env, *options).returncode == 0 and lignes(env, 'FAUX_JOURNAL') == [], 'rejouer la coupure est sans danger')
+    r = jouer(isoler, appli, port, env, *options, 'action=reprendre')
+    verifier(r.returncode != 0 and not vhost.exists(), 'la reprise est refusée sans l\'accord de la cybersécurité', r.stdout)
+    r = jouer(isoler, appli, port, env, *options, 'action=reprendre', 'accord_cyber=oui')
+    verifier(r.returncode == 0 and vhost.exists() and lignes(env, 'FAUX_JOURNAL') == ['unpause demo-app'], 'avec l\'accord, l\'application et son adresse reviennent', r.stdout)
+    vider(env, 'FAUX_JOURNAL', 'FAUX_ETAT')
+    r = jouer(isoler, appli, port, {**env, 'FAUX_PAUSE_IMPOSSIBLE': '1'}, *options)
+    verifier(r.returncode == 0 and lignes(env, 'FAUX_JOURNAL') == ['stop demo-app'] and 'mémoire perdue' in r.stdout, 'pause impossible : l\'application est arrêtée, et c\'est dit', r.stdout)
 
 
 def main() -> int:

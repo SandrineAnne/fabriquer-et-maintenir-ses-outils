@@ -22,6 +22,8 @@ Claude ne touche jamais lui-même à un serveur de production ni à la diffusion
 |---|---|
 | Rediffuser la version précédente d'un fichier HTML (format A) | Référent de l'outil, depuis le lieu de téléchargement |
 | Retour arrière ou restauration d'une application web (format B) | Chef de projet, avec l'administrateur infrastructures, depuis la supervision |
+| **Couper un outil soupçonné d'être attaqué** (format B, `playbook_isoler.yaml`) | Exploitation, cybersécurité ou chef de projet, **sans demander d'autorisation**, soir et week-end compris (astreinte à désigner) |
+| Rouvrir un outil coupé | Exploitation, avec l'accord écrit de la cybersécurité |
 | Déploiement d'une correction ou d'une évolution (format B) | Chef de projet, par les playbooks (Semaphore) |
 | Rediffusion d'un programme sur les postes (format C) | Exploitation, par l'outil de diffusion des logiciels, à la demande du chef de projet |
 | Restauration d'un document Grist (format D) | Référent du document |
@@ -42,6 +44,7 @@ La gravité d'un incident (bloquant, gênant, mineur) se lit avec la classe : un
 
 | Sujet | En attendant | Décideur | Échéance |
 |---|---|---|---|
+| Coupure d'urgence : qui, le soir et le week-end ? Délais de correction des failles | Couper d'abord, en rendre compte ensuite ; tableau de `defense-serveur.md` (skill de fabrication) | DSI, cybersécurité | Dès que possible |
 | Classes et délais | Appliquer le tableau ci-dessus | Cellule, puis DSI | À fixer |
 | Responsable du parc et suppléant | La cellule dans son ensemble | Cellule | À fixer |
 | Catégorie « Outils maison » dans l’outil de tickets, unité qui reçoit les tickets | Signalement au référent, qui prévient la cellule | DSI | À fixer |

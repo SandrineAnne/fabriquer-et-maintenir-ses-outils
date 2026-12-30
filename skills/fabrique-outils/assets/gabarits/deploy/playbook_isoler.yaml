@@ -1,0 +1,111 @@
+---
+# Coupure d'urgence de {{TITRE}} — à lancer depuis Semaphore au moindre soupçon d'attaque, sans attendre d'en être sûr.
+# action=isoler (par défaut) : retire l'adresse web, met l'application en pause (mémoire et fichiers conservés), copie les
+#   traces dans preuves/. Rien n'est effacé, rien n'est redémarré. Se rejoue sans danger.
+# action=reprendre accord_cyber=oui : remet en service, seulement après l'accord de l'équipe cybersécurité.
+# Variables à donner au lancement : cible (hôte) ; moteur (podman par défaut, ou docker) ; vhost_dir selon le serveur.
+# À essayer sur le serveur de test avant la production (docs/feu-vert.md), puis une fois par an.
+- name: Isoler ou reprendre {{TITRE}}
+  hosts: "{{ cible }}"
+  become: true
+  gather_facts: false
+  vars:
+    app_nom: "{{NOM}}"
+    app_dir: "/data/apps/{{NOM}}"
+    conteneurs: ["{{NOM}}-app"]          # ajouter les autres conteneurs de l'application (base de données…)
+    moteur: podman
+    action: isoler
+    accord_cyber: "non"
+    vhost_dir: /etc/nginx/conf.d
+    vhost: "{{ vhost_dir }}/{{DOMAINE}}.conf"
+  tasks:
+    - name: Demande comprise
+      ansible.builtin.assert:
+        that: moteur in ['podman', 'docker'] and action in ['isoler', 'reprendre']
+        fail_msg: "moteur : podman ou docker ; action : isoler ou reprendre."
+
+    - name: Couper
+      when: action == 'isoler'
+      block:
+        - name: Retirer l'adresse web
+          ansible.builtin.shell: |
+            set -eu
+            if [ -f "{{ vhost }}" ]; then mv "{{ vhost }}" "{{ vhost }}.isole"; echo RETIRE; else echo DEJA; fi
+          args:
+            executable: /bin/bash
+          register: retrait
+          changed_when: "'RETIRE' in retrait.stdout"
+
+        - name: Recharger nginx
+          ansible.builtin.shell: nginx -t && nginx -s reload
+          changed_when: true
+          when: retrait is changed
+
+        # En pause, l'application ne reçoit et n'envoie plus rien, mais sa mémoire reste lisible par les enquêteurs.
+        - name: Mettre l'application en pause (l'arrêter seulement si la pause est impossible)
+          ansible.builtin.shell: |
+            etat=$({{ moteur }} inspect --format '{{ '{{' }}.State.Status{{ '}}' }}' "{{ item }}")
+            if [ "$etat" = paused ] || [ "$etat" = exited ]; then echo "{{ item }} : déjà $etat"; exit 0; fi
+            if {{ moteur }} pause "{{ item }}" >/dev/null 2>&1; then echo "{{ item }} : en pause, mémoire conservée"
+            else {{ moteur }} stop "{{ item }}" >/dev/null && echo "{{ item }} : arrêté (pause impossible, mémoire perdue)"; fi
+          args:
+            executable: /bin/bash
+          loop: "{{ conteneurs }}"
+          register: gel
+          changed_when: "'déjà' not in gel.stdout"
+
+        - name: Copier les traces
+          ansible.builtin.shell: |
+            set -u
+            umask 077
+            d="{{ app_dir }}/preuves/$(date -u +%Y%m%dT%H%M%SZ)"
+            mkdir -p "$d"
+            for c in {{ conteneurs | join(' ') }}; do
+              {{ moteur }} logs "$c" > "$d/$c.journal.txt" 2>&1 || true
+              {{ moteur }} inspect "$c" > "$d/$c.etat.json" 2>&1 || true
+              {{ moteur }} diff "$c" > "$d/$c.fichiers-modifies.txt" 2>&1 || true
+            done
+            (cd "$d" && sha256sum -- *.txt *.json > empreintes.sha256)
+            echo "$d"
+          args:
+            executable: /bin/bash
+          register: preuves
+          changed_when: true
+
+        - name: Et maintenant
+          ansible.builtin.debug:
+            msg: >-
+              {{ app_nom }} est coupé. {{ gel.results | map(attribute='stdout') | join(' ; ') }}. Traces : {{ preuves.stdout | trim }}
+              (elles contiennent des secrets : ne pas les envoyer par messagerie). NE PAS redémarrer, restaurer ni supprimer.
+              Suspendre la relance automatique dans la supervision. Prévenir tout de suite l'équipe cybersécurité, et le DPO si des
+              données de personnes sont en jeu.
+
+    - name: Remettre en service
+      when: action == 'reprendre'
+      block:
+        - name: L'équipe cybersécurité a donné son accord
+          ansible.builtin.assert:
+            that: accord_cyber | string | lower in ['oui', 'true', 'yes']
+            fail_msg: "Reprise refusée sans accord de l'équipe cybersécurité (accord_cyber=oui)."
+
+        - name: Relancer l'application
+          ansible.builtin.shell: |
+            etat=$({{ moteur }} inspect --format '{{ '{{' }}.State.Status{{ '}}' }}' "{{ item }}")
+            if [ "$etat" = paused ]; then {{ moteur }} unpause "{{ item }}"; elif [ "$etat" != running ]; then {{ moteur }} start "{{ item }}"; fi
+          args:
+            executable: /bin/bash
+          loop: "{{ conteneurs }}"
+          changed_when: true
+
+        - name: Remettre l'adresse web
+          ansible.builtin.shell: |
+            set -eu
+            if [ -f "{{ vhost }}.isole" ] && [ ! -f "{{ vhost }}" ]; then mv "{{ vhost }}.isole" "{{ vhost }}"; nginx -t && nginx -s reload; echo REMIS; fi
+          args:
+            executable: /bin/bash
+          register: remise
+          changed_when: "'REMIS' in remise.stdout"
+
+        - name: Rappel
+          ansible.builtin.debug:
+            msg: "{{ app_nom }} est de nouveau en service. Lancer playbook_check.yaml ; les secrets ont-ils tous été renouvelés ?"

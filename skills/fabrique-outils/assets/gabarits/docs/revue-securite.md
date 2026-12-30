@@ -17,6 +17,12 @@ Réservée à la cellule, à la DSI et à l'équipe cybersécurité : elle peut 
 
 Statut : « corrigé en x.y.z (test : tests/…) », « exception (docs/derogations.md) » ou « ouvert ». Un constat ouvert bloque la livraison.
 
+<!-- serveur -->
+## À creuser par la personne qui relit (outil sur serveur)
+
+- À COMPLÉTER (constats notés 5 à 7 sur 10 : pas assez sûrs pour bloquer, trop sérieux pour se taire ; ou « aucun »)
+
+<!-- /serveur -->
 ## Ce que la revue n'a pas couvert
 
 - À COMPLÉTER (par exemple : bibliothèques embarquées non relues, configuration du serveur, règles du frontal)

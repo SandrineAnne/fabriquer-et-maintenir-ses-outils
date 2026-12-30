@@ -1,15 +1,17 @@
 """Revue de tous les outils d'un dossier : ce qui est à traiter maintenant, à planifier, ou en ordre.
 
-Usage : python3 veille_outils.py <dossier contenant les outils> [--chercher MOT] [--controler] [--date AAAA-MM-JJ]
+Usage : python3 veille_outils.py <dossier contenant les outils> [--chercher MOT[,MOT]] [--composants] [--controler] [--date AAAA-MM-JJ]
                                 [--sortie revue.md] [--base-support assistant-support.html]
 
 Un outil = un sous-dossier (jusqu'à deux niveaux) qui contient README.md et VERSION. Pour chacun, lit son dossier :
-docs/composants.md (fin de support), docs/incidents.md (incidents ouverts), docs/derogations.md (revue dépassée),
+docs/feu-vert.md (production, format B), docs/composants.md (fin de support), docs/incidents.md (incidents ouverts), docs/derogations.md (revue dépassée),
 docs/fiche-dsi.md (essai de restauration, format B ; revue des comptes, formats B et D), README (référent), barèmes et paramètres datés (« valable jusqu'au »),
 fiche du support et inventaire de non-régression (outils durables), version du module de tutoriel et d'assistant.
   --base-support  page de l'assistant du support : signale les outils absents ou dont la version a changé depuis
                   (relancer alors assembler_support.py)
-  --chercher MOT  liste les outils dont les composants, dépendances ou images mentionnent MOT (après une faille annoncée)
+  --chercher MOT  liste les outils dont les composants, dépendances, images ou nomenclature mentionnent MOT (après une faille
+                  annoncée) ; plusieurs noms séparés par des virgules
+  --composants    liste les composants de tout le parc, pour les croiser avec les alertes du CERT-FR, et s'arrête là
   --controler     lance aussi le contrôle complet de chaque outil (sans paquet), avec le contrôle de la skill de fabrication
                   quand on la trouve : un outil accepté par un ancien contrôle peut être refusé par le nouveau
 Code de sortie : 1 s'il y a au moins un outil à traiter maintenant, 0 sinon (utile en tâche programmée), 2 si aucun outil trouvé.
@@ -34,7 +36,7 @@ for _flux in (sys.stdout, sys.stderr):          # consoles Windows : toujours é
 
 RE_MARQUEUR = re.compile(r'À[ _-]?COMPLÉTER')
 RE_PLUS_MAINTENU = re.compile(r'(?i)\b(?:plus|non|pas)\s+maintenu')   # « plus maintenu », « non maintenu depuis 2023 »
-FICHIERS_DEPENDANCES = ('docs/composants.md', 'requirements.txt', 'package.json', 'deploy/compose.yaml', 'deploy/Dockerfile', 'Dockerfile')
+FICHIERS_DEPENDANCES = ('docs/composants.md', 'requirements.txt', 'package.json', 'deploy/compose.yaml', 'deploy/Dockerfile', 'Dockerfile', 'build/sbom.cdx.json')
 
 
 @dataclasses.dataclass
@@ -125,6 +127,33 @@ def examiner_restauration(etat: Etat, aujourdhui: datetime.date) -> None:
         etat.planifier.append('aucun essai de restauration daté')
     elif date < aujourdhui - datetime.timedelta(days=365):
         etat.planifier.append(f'dernier essai de restauration il y a plus d\'un an ({date.isoformat()})')
+
+
+FEU_VERT_ATTENDU = {f'FV-{n}' for n in range(1, 10)}
+SANS_OBJET_ADMIS = {'FV-2', 'FV-3'}
+
+
+def examiner_feu_vert(etat: Etat, aujourdhui: datetime.date) -> None:
+    """Outil sur serveur : les neuf vérifications humaines sont faites, de moins d'un an, pour la version livrée."""
+    if etat.format != 'B':
+        return
+    texte = lire(etat.chemin / 'docs' / 'feu-vert.md')
+    if not texte:
+        etat.maintenant.append('aucun feu vert de production (docs/feu-vert.md) : remise à niveau, puis neuf vérifications ; si l\'outil est joignable d\'Internet, le fermer d\'ici là')
+        return
+    valables = set()
+    for cases in (c for c in lignes_tableau(texte) if len(c) >= 5):
+        date, preuve = lire_date(cases[2]), cases[4].lower()
+        dispense = cases[2].lower().startswith('sans objet') and cases[0] in SANS_OBJET_ADMIS
+        recente = date is not None and aujourdhui - datetime.timedelta(days=365) <= date <= aujourdhui
+        if preuve and not preuve.startswith('à faire') and (dispense or recente):
+            valables.add(cases[0])
+    manquantes = sorted(FEU_VERT_ATTENDU - valables)
+    validee = re.search(r'(?im)^\s*-\s*Version validée\s*:.*?(\d+\.\d+\.\d+)', texte)
+    if manquantes:
+        etat.maintenant.append(f'feu vert de production incomplet ou de plus d\'un an ({", ".join(manquantes)}) : l\'outil reste sur le serveur de test')
+    if not validee or validee.group(1) != etat.version:
+        etat.maintenant.append(f'feu vert donné pour la version {validee.group(1) if validee else "(aucune)"}, pas pour {etat.version}')
 
 
 def examiner_acces(etat: Etat, aujourdhui: datetime.date) -> None:
@@ -221,6 +250,8 @@ RE_VERSION_CONTROLE = re.compile(r"(?m)^VERSION_CONTROLE\s*=\s*'([\d.]+)'")
 
 # Version du contrôle à partir de laquelle les contournements connus du socle de sûreté sont fermés (correctif du 17/11/2026).
 CONTROLE_SURETE_MINIMAL = '1.2'
+# Version minimale par format : 1.7 durcit les outils sur serveur (B) ; un fichier HTML (A) n'a rien gagné depuis la 1.5.
+CONTROLE_MINIMAL = {'A': '1.5', 'B': '1.7'}
 
 
 def controle_de_reference(option: str | None) -> pathlib.Path | None:
@@ -265,12 +296,18 @@ def examiner_classe(etat: Etat, readme: str, reference: str | None) -> None:
             etat.planifier.append('classe 1 : suppléant à désigner')
     embarque = RE_VERSION_CONTROLE.search(lire(etat.chemin / 'build' / 'fabriquer.py'))
     version = embarque.group(1) if embarque else None
+    minimal = CONTROLE_MINIMAL.get(etat.format, reference) if reference else None
+    if etat.format == 'A' and version and minimal and en_nombres(version) >= en_nombres(minimal):
+        return                                     # rien de nouveau pour un simple fichier : ne pas le signaler pour rien
     if reference and (version is None or en_nombres(version) < en_nombres(reference)):
         message = (f'contrôle embarqué ancien ({version or "sans version"}, référence {reference}) : '
                    'remettre_a_niveau.py --mettre-a-jour-fabriquer, puis repasser l\'outil au contrôle')
         avant_correctif = version is None or en_nombres(version) < en_nombres(CONTROLE_SURETE_MINIMAL)
-        (etat.maintenant if avant_correctif and en_nombres(reference) >= en_nombres(CONTROLE_SURETE_MINIMAL) else etat.planifier).append(
-            message + (' — antérieur au correctif de sûreté du contrôle' if avant_correctif else ''))
+        serveur_ancien = etat.format == 'B' and (version is None or en_nombres(version) < en_nombres(CONTROLE_MINIMAL['B']))
+        urgent = serveur_ancien or (avant_correctif and en_nombres(reference) >= en_nombres(CONTROLE_SURETE_MINIMAL))
+        raison = (' — antérieur au correctif de sûreté du contrôle' if avant_correctif
+                  else ' — antérieur au durcissement des outils sur serveur' if serveur_ancien else '')
+        (etat.maintenant if urgent else etat.planifier).append(message + raison)
 
 
 def controler(etat: Etat, aujourdhui: datetime.date, script_reference: pathlib.Path | None = None) -> None:
@@ -300,6 +337,7 @@ def examiner(chemin: pathlib.Path, aujourdhui: datetime.date, avec_controle: boo
     examiner_composants(etat, aujourdhui)
     examiner_suivi(etat, aujourdhui)
     examiner_restauration(etat, aujourdhui)
+    examiner_feu_vert(etat, aujourdhui)
     examiner_acces(etat, aujourdhui)
     examiner_editeur(etat, aujourdhui)
     examiner_classe(etat, readme, reference)
@@ -310,14 +348,27 @@ def examiner(chemin: pathlib.Path, aujourdhui: datetime.date, avec_controle: boo
     return etat
 
 
-def chercher(outils: list[pathlib.Path], mot: str) -> list[str]:
+def chercher(outils: list[pathlib.Path], mots: str) -> list[str]:
+    cherches = [m.strip().lower() for m in mots.split(',') if m.strip()]
     trouves = []
     for chemin in outils:
         for relatif in FICHIERS_DEPENDANCES:
-            lignes = [ligne.strip() for ligne in lire(chemin / relatif).splitlines() if mot.lower() in ligne.lower()]
+            lignes = [ligne.strip() for ligne in lire(chemin / relatif).splitlines() if any(m in ligne.lower() for m in cherches)]
             if lignes:
                 trouves.append(f'{chemin.name} — {relatif} : {lignes[0][:160]}')
     return trouves
+
+
+def composants_du_parc(outils: list[pathlib.Path]) -> list[str]:
+    """« composant version : outils », depuis docs/composants.md et la nomenclature de chaque outil."""
+    parc: dict[str, set[str]] = {}
+    for chemin in outils:
+        noms = {f'{c[0]} {c[1]}' for c in lignes_tableau(lire(chemin / 'docs' / 'composants.md')) if len(c) >= 2 and c[0] and not RE_MARQUEUR.search(c[0] + c[1])}
+        with contextlib.suppress(ValueError, AttributeError):
+            noms |= {f'{c.get("name", "?")} {c.get("version", "?")}' for c in json.loads(lire(chemin / 'build' / 'sbom.cdx.json') or '{}').get('components', [])}
+        for nom in noms:
+            parc.setdefault(nom, set()).add(chemin.name)
+    return [f'{nom} : {", ".join(sorted(qui))}' for nom, qui in sorted(parc.items(), key=lambda x: x[0].lower())]
 
 
 def rediger(racine: pathlib.Path, etats: list[Etat], aujourdhui: datetime.date, recherche: tuple[str, list[str]] | None) -> str:
@@ -350,7 +401,8 @@ def rediger(racine: pathlib.Path, etats: list[Etat], aujourdhui: datetime.date, 
 def main(argv: list[str]) -> int:
     analyseur = argparse.ArgumentParser(prog='veille_outils.py', description='Revue de tous les outils d\'un dossier.')
     analyseur.add_argument('dossier', help='dossier qui contient les outils (un sous-dossier par outil)')
-    analyseur.add_argument('--chercher', metavar='MOT', help='outils qui mentionnent ce composant (après une faille annoncée)')
+    analyseur.add_argument('--chercher', metavar='MOT', help='outils qui mentionnent ce composant (après une faille annoncée) ; plusieurs noms : php,nginx')
+    analyseur.add_argument('--composants', action='store_true', help='liste les composants du parc et s\'arrête (à croiser avec les alertes du CERT-FR)')
     analyseur.add_argument('--controler', action='store_true', help='lance aussi le contrôle complet de chaque outil')
     analyseur.add_argument('--date', type=datetime.date.fromisoformat, default=None, metavar='AAAA-MM-JJ')
     analyseur.add_argument('--sortie', help='fichier Markdown du rapport (sinon : affiché)')
@@ -366,6 +418,9 @@ def main(argv: list[str]) -> int:
         print(f'Aucun outil avec un dossier (README.md et VERSION) dans {racine}. Pour un outil sans dossier : remettre_a_niveau.py.',
               file=sys.stderr)
         return 2
+    if options.composants:
+        print('\n'.join(composants_du_parc(outils)) or 'Aucun composant listé dans les dossiers des outils.')
+        return 0
     reference = version_controle_de_reference(options.fabrique)
     script_reference = controle_de_reference(options.fabrique)
     base = lire_base_support(options.base_support)
