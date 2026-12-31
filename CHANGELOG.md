@@ -1,5 +1,16 @@
 # Journal des versions
 
+## 0.9.0 — consignes cachées (« injection de prompt »)
+
+**Une IA lit les ordres et les données de la même façon : une phrase glissée dans un fichier peut lui sembler venir de vous.** Les outils qui contiennent une IA étaient déjà couverts (0.7.0). Claude lui-même ne l'était que par une phrase. C'est corrigé dans les deux skills.
+
+- **Nouvelle fiche `contenus-recus.md`**, lue seulement pour un contenu écrit par quelqu'un d'autre : séparer lire et agir, couper les connecteurs inutiles, ne rien exécuter d'un dossier reçu avant vérification, ne rien envoyer, publier ou installer sans un accord donné dans la conversation, que faire si un piège a réussi.
+- **Nouveau script `reperer_consignes.py`**, à lancer avant toute lecture : ordres adressés à une IA, caractères invisibles, texte masqué dans un document bureautique, fichiers qu'un assistant charge d'office (`CLAUDE.md`, `.claude/`, `.mcp.json`…), programmes qui se lancent seuls. Il ne recopie jamais le texte suspect, puisque Claude lit sa sortie.
+- **Entretien, le plus exposé** : aucune commande n'est reprise d'un journal ou d'un ticket ; les traces d'une attaque sont réservées à la cybersécurité ; une tâche programmée lit et rend compte, rien d'autre ; `releve_outil.py` nettoie les noms de paquets qu'il recopie.
+- **Rien de nouveau pour un outil simple**, et aucun outil déjà fabriqué n'est à reprendre (contrôle `fabriquer.py` 1.7 inchangé).
+
+Limites : cela réduit le risque sans le supprimer. Une consigne bien tournée passe ; les PDF, images et archives ne sont pas lus ; les deux nouveaux cas d'essai du comportement de Claude n'ont pas encore été joués.
+
 ## 0.8.0 — outils sur serveur durcis, attaque suspectée
 
 **Décembre 2026 : une vague d'intrusions touche des sites publics et privés français.** Les deux skills ont été reprises à partir de la note des services de l'État (C4, CERTFR-2026-CTI-011, 21/12/2026), du retour d'expérience de l'ANSSI sur les vols de données applicatives (octobre 2026) et de ses recommandations sur le code écrit par une IA (ANSSI-PA-102). **Tout concerne les outils sur serveur ; un fichier HTML, un outil sur poste ou un document Grist reçoit exactement les mêmes documents à remplir qu'avant.**
