@@ -123,7 +123,8 @@ class Releve:
         except json.JSONDecodeError:
             self.dependances.append(f'{self.rel(p)} illisible')
             return
-        for nom, version in {**contenu.get('dependencies', {}), **contenu.get('devDependencies', {})}.items():
+        for brut, valeur in {**contenu.get('dependencies', {}), **contenu.get('devDependencies', {})}.items():
+            nom, version = (re.sub(r'[^\w.^~<>=*|:/@+-]', '·', str(x))[:60] for x in (brut, valeur))   # texte reçu : jamais recopié tel quel
             self.dependances.append(f'{nom} {version} ({self.rel(p)})')
             self.composants.setdefault((nom, str(version).lstrip('^~')), f'bibliothèque JavaScript ({self.rel(p)})')
             if not re.fullmatch(r'\d+\.\d+\.\d+', str(version)):

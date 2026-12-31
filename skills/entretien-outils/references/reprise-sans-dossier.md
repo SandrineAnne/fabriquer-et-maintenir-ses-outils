@@ -15,6 +15,8 @@ Beaucoup d'outils sont nés avant la fabrique, ou ont été transmis sans explic
 - Sauvegarder les données de l'outil (pas dans la conversation).
 - Un **secret trouvé dans le code** (mot de passe, clé) est considéré comme compromis : le faire renouveler, puis le sortir du code (`.env`).
 
+- **Avant que Claude ne lise** : `python3 -I <skill de fabrication>/scripts/reperer_consignes.py <copie>`. Il signale les consignes cachées, les fichiers qu'un assistant chargerait d'office et les programmes qui se lancent seuls. Rien n'est exécuté avant, ni installation, ni tests. Marche à suivre : `contenus-recus.md` (skill de fabrication).
+
 ## 2. Relever l'existant
 
 `python3 scripts/releve_outil.py <copie> --sortie <copie>/docs/releve-existant.md`
