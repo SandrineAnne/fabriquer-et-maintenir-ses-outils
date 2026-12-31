@@ -1,5 +1,13 @@
 # Fabriquer et maintenir ses outils maison — deux skills Claude
 
+<p align="center">
+<a href="https://sandrineanne.github.io/reprendre/#fabriquer"><img src="https://sandrineanne.github.io/images/boutons/methode.png" width="205" alt="Voir la méthode, pas à pas"></a>
+<a href="https://sandrineanne.github.io/mettre-a-jour/#autres"><img src="https://sandrineanne.github.io/images/boutons/mettre-a-jour.png" width="205" alt="Mettre à jour, pas à pas, sans rien casser"></a>
+<a href="https://sandrineanne.github.io/ecrire/?outil=methode"><img src="https://sandrineanne.github.io/images/boutons/aide.png" width="205" alt="Poser une question sur une carte postale"></a>
+</p>
+
+<p align="center"><b>Première visite ici ?</b> Rien à comprendre, rien à casser, pas de compte à créer. <a href="https://sandrineanne.github.io/premiere-visite/">GitHub, en deux minutes</a></p>
+
 **Version 0.9.0 · utilisée chaque jour, améliorée avec vos retours.**
 
 > 🟢 **Utilisable dès maintenant.** La méthode sert chaque jour au Département du Loiret, où elle est née (il va bien, merci). Cette version publique y ajoute les repères de l'ANSSI, sans label ni certification. [Ce qui n'a pas encore été essayé](#ce-qui-nest-pas-encore-fait) est écrit.
