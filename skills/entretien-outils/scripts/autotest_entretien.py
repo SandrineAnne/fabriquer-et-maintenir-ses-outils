@@ -356,6 +356,12 @@ def essais_veille_serveur(banc: Banc, tmp: pathlib.Path, script: pathlib.Path) -
     r = lancer(script, str(parc), '--date', DATE, '--fabrique', str(banc.fabrique))
     page = next((b for b in r.stdout.split('\n### ') if b.startswith('Fichier')), '').split('\n## ')[0]
     verifier('contrôle embarqué ancien' not in page and 'feu vert' not in page, 'simple fichier HTML : ni feu vert, ni rappel pour un durcissement qui ne le concerne pas', page)
+    for lettre, nom in (('C', 'poste'), ('D', 'tableau')):
+        autre = banc.projet(nom, lettre, dossier=parc)
+        controle_en(autre, '1.7')
+        r = lancer(script, str(parc), '--date', DATE, '--fabrique', str(banc.fabrique))
+        page = next((b for b in r.stdout.split('\n### ') if b.startswith(nom.capitalize())), '').split('\n## ')[0]
+        verifier('contrôle embarqué ancien' not in page, f'format {lettre}, contrôle 1.7 : pas de rappel pour une nouveauté réservée aux serveurs', page)
     (serveur / 'build' / 'sbom.cdx.json').write_text(json.dumps({'components': [{'name': 'brotli', 'version': '1.1.0'}]}, indent=1), encoding='utf-8')
     r = lancer(script, str(parc), '--date', DATE, '--chercher', 'inconnu, brotli')
     verifier('serveur — build/sbom.cdx.json' in r.stdout, '--chercher lit la nomenclature et accepte plusieurs noms', r.stdout[:600])

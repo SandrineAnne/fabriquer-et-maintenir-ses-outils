@@ -85,7 +85,7 @@ OBLIGATOIRES_B = ['deploy/.env.exemple', 'deploy/procedure-installation.md', 'de
 # Niveau « partagé » : un HTML utilisé par quelques collègues. Socle minimal pour tous, le reste vient avec le niveau durable.
 OBLIGATOIRES_PARTAGE = ['README.md', 'SPEC.md', 'CHANGELOG.md', 'VERSION', '.gitignore', 'reseau-autorise.txt', 'docs/partage.md']
 NIVEAU_PARTAGE = 'partagé'
-VERSION_CONTROLE = '1.7'   # version de ce contrôle : la revue des outils repère les dossiers qui en embarquent une ancienne
+VERSION_CONTROLE = '1.8'   # version de ce contrôle : la revue des outils repère les dossiers qui en embarquent une ancienne
 FICHIERS_DE_SURETE = {'README.md', 'VERSION', '.gitignore', 'reseau-autorise.txt'}   # sans eux, les contrôles de sûreté ne peuvent pas tourner
 NIVEAU_DURABLE = 'durable'
 
@@ -1538,6 +1538,12 @@ RE_CONNEXION_MAISON = re.compile(r'\b(?:bcrypt|bcryptjs|argon2|PasswordHasher|pb
                                  r'password_hash|password_verify|passport-local)\b')
 
 
+# Ce qu'un compte sans droit ne doit pas pouvoir faire : un essai par opération que l'outil permet.
+OPERATIONS_DROITS = {'lire': r'lit|lire|voi[rt]|consult', 'modifier': r'modifi', 'supprimer': r'supprim|effac',
+                     'exporter ou télécharger': r'export|t[eé]l[eé]charg', 'agir après le retrait de son droit': r'retir|retrait|r[eé]voqu'}
+RE_ESSAI_DROITS = re.compile(r'(?im)^\s*(?:async\s+)?(?:def\s+test_|test\(\s*["\']|it\(\s*["\'])[^\n(]*(?:droit|acc[eè]s|autoris|refus)[^\n(]*')
+
+
 def controle_connexion_et_droits(ctx: Contexte) -> None:
     """Connexion confiée à un composant éprouvé (ANSSI-PA-102, R31) ; refus d'accès essayés dès qu'il y a des comptes."""
     maison = fichiers_qui_contiennent(ctx, RE_CONNEXION_MAISON, EXT_PYTHON | EXT_WEB | EXT_PHP)
@@ -1547,10 +1553,14 @@ def controle_connexion_et_droits(ctx: Contexte) -> None:
     comptes = champ_fiche(ctx.texte(ctx.racine / 'docs' / 'fiche-dsi.md') or '', 'Comptes et droits') or ''
     if comptes.strip().lower().startswith('sans objet'):
         return
-    essais = [p for p in ctx.fichiers(extensions=EXT_PYTHON | EXT_WEB) if p.relative_to(ctx.racine).parts[0] == 'tests'
-              and re.search(r'(?i)\b(?:def\s+test_|test\(\s*["\']|it\(\s*["\'])[^\n(]*(?:droit|acc[eè]s|autoris|refus)', ctx.texte(p) or '')]
+    essais = ' '.join(essai for p in ctx.fichiers(extensions=EXT_PYTHON | EXT_WEB) if p.relative_to(ctx.racine).parts[0] == 'tests'
+                      for essai in RE_ESSAI_DROITS.findall(ctx.texte(p) or ''))
     if essais:
         ctx.bilan.reussi('Essais des droits présents (refus d\'accès)')
+        sans_essai = [nom for nom, motif in OPERATIONS_DROITS.items() if not re.search(motif, essais, re.I)]
+        if sans_essai:
+            ctx.bilan.alerte('Essais des droits : rien pour « ' + ' », « '.join(sans_essai) + ' ». Si l\'outil le permet, ajouter un essai test_droits_… '
+                             'où un autre compte essaie et reçoit un refus')
     else:
         ctx.exiger('Comptes : aucun essai des droits dans tests/ (test_droits_… : un compte ne lit, n\'exporte ni ne modifie la fiche d\'un autre, '
                    'même en changeant le numéro). Outil sans compte : écrire « sans objet » dans docs/fiche-dsi.md')
@@ -2982,6 +2992,37 @@ def _constat_en_ordre(ctx: Contexte, constat: list[str]) -> bool:
     return True
 
 
+FAMILLES_REVUE = ('Droits, fiche par fiche', 'Droit retiré', 'Champs en trop', 'Aspiration', 'Adresses oubliées',
+                  'Étapes sautées, double validation', 'Mémoire partagée', 'Entrées', 'Envoi forcé', 'Secrets et journaux')
+# Adresses déclarées dans le code : Flask, FastAPI et proches ; Express et proches.
+RE_ADRESSES = (re.compile(r'@\w+\.(?:route|get|post|put|delete|patch|api_route|websocket)\(\s*[rf]?["\'](/[^"\']*)["\']'),
+               re.compile(r'\b(?:app|\w*[rR]outer)\.(?:get|post|put|delete|patch|all)\(\s*["\'`](/[^"\'`]*)["\'`]'))
+ADRESSES_SANS_ENJEU = {'/', '/sante'}
+
+
+def adresses_du_code(ctx: Contexte) -> list[str]:
+    trouvees = {m.group(1) for p in ctx.fichiers_code(EXT_PYTHON | EXT_WEB) for motif in RE_ADRESSES for m in motif.finditer(ctx.texte(p) or '')}
+    return sorted(trouvees - ADRESSES_SANS_ENJEU)
+
+
+def _couverture_revue(ctx: Contexte) -> bool:
+    """Outil sur serveur : la revue montre ce qu'elle a regardé, adresse par adresse et famille par famille."""
+    if ctx.format != 'B':
+        return True
+    lignes = [[case.strip() for case in ligne] for ligne in lignes_tableau(ctx.texte(ctx.racine / REVUE) or '')]
+    remplies = [ligne for ligne in lignes if len(ligne) >= 2 and all(case and not a_completer(case) for case in ligne[:3])]
+    vues = {ligne[0] for ligne in remplies}
+    familles = [famille for famille in FAMILLES_REVUE if famille not in vues]
+    if familles:
+        ctx.exiger(f'Revue de sécurité : rien ne montre que ces familles ont été regardées ({REVUE}, « Ce qui a été examiné ») : ' + ' ; '.join(familles))
+    examinees = {morceau.strip('`').rstrip('/') for ligne in remplies if len(ligne) >= 3 and not RE_CONSTAT.match(ligne[0]) for morceau in ligne[0].split()}
+    oubliees = [a for a in adresses_du_code(ctx) if not any(v.endswith(a.rstrip('/')) for v in examinees)]
+    if oubliees:
+        ctx.exiger(f'Revue de sécurité : {len(oubliees)} adresse(s) du code absente(s) de « Ce qui a été examiné » : ' + ', '.join(oubliees[:8])
+                   + (' …' if len(oubliees) > 8 else '') + '. Dire qui peut l\'appeler et où est la ligne qui refuse, ou retirer l\'adresse')
+    return not (familles or oubliees)
+
+
 def controle_revue_securite(ctx: Contexte) -> None:
     """Outil durable : revue de sécurité de la version livrée, sans constat ouvert (references/revue-securite.md)."""
     if not revue_exigee(ctx):
@@ -2994,7 +3035,7 @@ def controle_revue_securite(ctx: Contexte) -> None:
     champs, constats = lu
     if not _entete_revue(ctx, champs):
         return
-    en_ordre = [_constat_en_ordre(ctx, c) for c in constats]
+    en_ordre = [_constat_en_ordre(ctx, c) for c in constats] + [_couverture_revue(ctx)]
     if all(en_ordre):
         ctx.bilan.reussi(f"Revue de sécurité de la version {ctx.version} : {len(constats)} constat(s), aucun ouvert")
 

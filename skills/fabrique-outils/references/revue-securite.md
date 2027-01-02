@@ -23,6 +23,12 @@ Adaptée de la commande `/security-review` de Claude Code (dépôt `anthropics/c
 1. **Entrées** : injection SQL ou NoSQL, commande système, XML (entités externes : `defusedxml`), modèles de page, chemin de fichier qui sort du dossier prévu (dépôt de fichier, nom saisi), formules dans les exports tableur, adresse reçue d'un utilisateur et appelée par le serveur (relais vers le réseau interne).
 2. **Comptes et droits** : connexion contournable, élévation de droits, session ou jeton mal gérés, accès aux données d'un autre agent ou d'un autre service en changeant un numéro dans l'adresse, contrôle des droits fait seulement dans la page et pas sur le serveur, champ réservé (rôle, propriétaire) modifiable en l'ajoutant à l'envoi. **Reprendre chaque adresse de l'application une par une** : qui peut l'appeler, pour quelle fiche, où est la ligne qui refuse ?
    **Aspiration** : une adresse qui rend toutes les fiches d'un coup, une liste sans pages, un export ouvert à tous les comptes ou non tracé.
+   **Toute la vie d'une fiche** : avec un autre compte, essayer de la lire, la modifier, la supprimer, télécharger sa pièce jointe, la partager, l'exporter. Puis **retirer le droit et réessayer** : session encore ouverte, ancien lien, fichier déjà préparé, notification encore envoyée.
+   **Champs en trop** : la réponse du serveur contient une donnée que la page n'affiche pas (note interne, adresse, nom d'un autre usager).
+   **Adresses oubliées** : ancienne version, page d'essai, documentation automatique de l'API, adresse d'administration que personne n'appelle plus.
+   **Étapes sautées, double validation** : appeler directement la dernière étape sans les précédentes ; valider deux fois de suite, ou à deux en même temps (deux paiements, deux attributions).
+   **Mémoire partagée** : une page personnelle gardée par le frontal, le navigateur d'un poste partagé ou une variable du serveur, puis servie à un autre. Les réponses qui contiennent des données de personnes portent `Cache-Control: no-store`.
+   **Envoi forcé** : un autre site fait valider une action à l'insu de l'agent connecté (CSRF) ; un message reçu d'un autre logiciel est accepté sans vérifier qui l'envoie.
 3. **Secrets et chiffrement** : secret écrit dans le code, algorithme faible, aléa non sûr, vérification des certificats désactivée.
 4. **Exécution de code** : désérialisation (`pickle`, YAML non sûr), `eval`, XSS (une donnée importée ou saisie insérée avec `innerHTML`).
 5. **Données** : données de personnes ou secrets dans un journal, un export, un message d'erreur ou une adresse de l'API ; informations de débogage laissées en service.
@@ -36,6 +42,7 @@ Une faille joignable seulement depuis le réseau interne peut rester de gravité
 1. **Contexte.** Lire la SPEC, `docs/grille-vigilance.md` et `docs/entrees.md` : qui utilise l'outil, quelles données, d'où viennent les fichiers, à qui il est exposé. Repérer les protections déjà en place (cadre web, validation, échappement, droits).
 2. **Comparaison.** Chercher les endroits qui s'écartent de ces protections et les surfaces nouvelles (nouvel écran, nouvel import, nouvelle adresse).
 3. **Évaluation.** Suivre chaque entrée (saisie, fichier, paramètre d'adresse) jusqu'aux opérations sensibles : base, fichier, commande, page, journal, export.
+   **Un défaut en cache souvent d'autres** : dès qu'un constat est sûr, chercher le même dans toutes les autres adresses et tous les autres écrans, et l'écrire dans la ligne (« cherché aussi dans : … »).
 4. **Contre-examen.** Reprendre chaque constat **seul**, en sceptique, et le noter de 1 à 10 :
    - 1 à 3 : sans doute un faux positif ; 4 à 6 : à creuser ; 7 à 10 : probablement une vraie faille ;
    - **on ne garde que les constats notés 8 ou plus**, de gravité élevée ou moyenne.
@@ -62,7 +69,7 @@ Deux règles de lecture :
 - Déni de service, épuisement de ressources, mémoire ou processeur (l'aspiration de données, elle, se signale : point 2).
 - Secrets rangés sur le disque du serveur s'ils sont protégés par ailleurs (`.env`, droits 600).
 - Absence de validation d'un champ sans impact de sécurité démontré ; absence de durcissement sans faille concrète.
-- Conditions de course ou attaques temporelles théoriques.
+- Conditions de course ou attaques temporelles théoriques (une action validée deux fois, elle, se signale : point 2).
 - Composants obsolètes : c'est le rôle de `docs/composants.md` et de la veille.
 - Fichiers de test ; documentation (Markdown) ; journaux falsifiables par une saisie.
 - Requête vers une adresse dont seul le chemin est contrôlable (l'hôte et le protocole restent fixés).
@@ -89,6 +96,8 @@ Le gabarit est posé par `creer_projet.py` pour un outil durable. En tête : ver
 | RS-01 | src/app.py:84 | Élevée | droits | Le dossier est lu d'après son numéro, sans vérifier le service de l'agent | Un agent change le numéro dans l'adresse et lit le dossier d'un autre service | Vérifier le service sur le serveur avant de lire | corrigé en 1.2.1 (test : tests/test_droits.py) |
 
 Le fichier est réservé à la cellule, à la DSI et à l'équipe cybersécurité : il peut décrire une faille, il ne quitte pas le dossier de l'outil et n'entre jamais dans l'assistant du support.
+
+**Outil sur serveur : la revue montre ce qu'elle a regardé** (« Ce qui a été examiné ») : chaque adresse de l'application, avec qui peut l'appeler et la ligne qui refuse, puis dix familles de failles. « Aucune faille trouvée » sans cette liste ne prouve rien. `fabriquer.py` compare avec les adresses du code (Flask, FastAPI, Express et proches) et refuse le paquet s'il en manque. Une famille qui ne s'applique pas : « sans objet », et pourquoi.
 
 ## Après la revue
 

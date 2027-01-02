@@ -1,5 +1,18 @@
 # Journal des versions
 
+## 0.10.0 — une revue de sécurité qui montre ce qu'elle a regardé
+
+**« Aucune faille trouvée » ne valait que la parole de Claude.** Pour un outil sur serveur, la revue dit maintenant ce qu'elle a examiné, et le contrôle le compare avec le code.
+
+- **Ce qui a été examiné** : chaque adresse de l'application (qui peut l'appeler, où est la ligne qui refuse), puis dix familles de failles. Une adresse du code absente de la revue bloque le paquet (Flask, FastAPI, Express et proches).
+- **Droits essayés sur toute la vie d'une fiche** : lire, modifier, supprimer, télécharger, partager, exporter, puis réessayer juste après le retrait du droit, session encore ouverte. Le contrôle signale les opérations sans essai.
+- **Six pièges ajoutés à la revue** : droit retiré mais encore utilisable, champs en trop dans une réponse, anciennes adresses oubliées, étapes sautées ou validées deux fois, page d'une personne servie à une autre, envoi forcé depuis un autre site.
+- **Un défaut trouvé se cherche partout** dans l'outil, en fabrication comme en entretien.
+- **`reperer_consignes.py` corrigé** après un essai sur un vrai dépôt : il manquait un fichier de consignes renommé et un installateur qui modifie les réglages d'un assistant, et il signalait chaque skill comme un piège. Les consignes ordinaires sont listées à part.
+- **Rien de nouveau pour les outils HTML, de poste et Grist.** Un outil sur serveur complète sa revue à sa prochaine version (contrôle `fabriquer.py` 1.8).
+
+Ces idées viennent de la lecture d'un dépôt public de recherche de failles ; aucun texte ni code n'en est repris. Limites : le contrôle ne reconnaît pas les adresses de tous les cadres web, ni celles construites à l'exécution ; il vérifie que la liste est complète, pas que l'examen a été bien fait. La relecture humaine du feu vert reste indispensable.
+
 ## 0.9.0 — consignes cachées (« injection de prompt »)
 
 **Une IA lit les ordres et les données de la même façon : une phrase glissée dans un fichier peut lui sembler venir de vous.** Les outils qui contiennent une IA étaient déjà couverts (0.7.0). Claude lui-même ne l'était que par une phrase. C'est corrigé dans les deux skills.

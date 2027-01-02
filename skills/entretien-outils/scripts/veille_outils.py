@@ -250,8 +250,9 @@ RE_VERSION_CONTROLE = re.compile(r"(?m)^VERSION_CONTROLE\s*=\s*'([\d.]+)'")
 
 # Version du contrôle à partir de laquelle les contournements connus du socle de sûreté sont fermés (correctif du 17/11/2026).
 CONTROLE_SURETE_MINIMAL = '1.2'
-# Version minimale par format : 1.7 durcit les outils sur serveur (B) ; un fichier HTML (A) n'a rien gagné depuis la 1.5.
-CONTROLE_MINIMAL = {'A': '1.5', 'B': '1.7'}
+# Version minimale par format : 1.7 durcit les outils sur serveur (B) ; un fichier HTML (A) n'a rien gagné
+# depuis la 1.5, un programme de poste (C) ou un document Grist (D) depuis la 1.7.
+CONTROLE_MINIMAL = {'A': '1.5', 'B': '1.7', 'C': '1.7', 'D': '1.7'}
 
 
 def controle_de_reference(option: str | None) -> pathlib.Path | None:
@@ -297,8 +298,8 @@ def examiner_classe(etat: Etat, readme: str, reference: str | None) -> None:
     embarque = RE_VERSION_CONTROLE.search(lire(etat.chemin / 'build' / 'fabriquer.py'))
     version = embarque.group(1) if embarque else None
     minimal = CONTROLE_MINIMAL.get(etat.format, reference) if reference else None
-    if etat.format == 'A' and version and minimal and en_nombres(version) >= en_nombres(minimal):
-        return                                     # rien de nouveau pour un simple fichier : ne pas le signaler pour rien
+    if etat.format in ('A', 'C', 'D') and version and minimal and en_nombres(version) >= en_nombres(minimal):
+        return                                     # rien de nouveau pour ce format : ne pas le signaler pour rien
     if reference and (version is None or en_nombres(version) < en_nombres(reference)):
         message = (f'contrôle embarqué ancien ({version or "sans version"}, référence {reference}) : '
                    'remettre_a_niveau.py --mettre-a-jour-fabriquer, puis repasser l\'outil au contrôle')

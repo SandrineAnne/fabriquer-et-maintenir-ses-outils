@@ -18,6 +18,27 @@ Réservée à la cellule, à la DSI et à l'équipe cybersécurité : elle peut 
 Statut : « corrigé en x.y.z (test : tests/…) », « exception (docs/derogations.md) » ou « ouvert ». Un constat ouvert bloque la livraison.
 
 <!-- serveur -->
+## Ce qui a été examiné (outil sur serveur)
+
+« Aucune faille trouvée » ne vaut que si l'on voit ce qui a été regardé. Une ligne par adresse de l'application ; le contrôle compare avec le code et signale celles qui manquent.
+
+| Adresse | Qui peut l'appeler | Où est la ligne qui refuse (fichier:ligne) |
+|---|---|---|
+| À COMPLÉTER | À COMPLÉTER | À COMPLÉTER |
+
+| Famille de failles | Ce qui a été regardé, ou « sans objet » et pourquoi |
+|---|---|
+| Droits, fiche par fiche | À COMPLÉTER |
+| Droit retiré | À COMPLÉTER |
+| Champs en trop | À COMPLÉTER |
+| Aspiration | À COMPLÉTER |
+| Adresses oubliées | À COMPLÉTER |
+| Étapes sautées, double validation | À COMPLÉTER |
+| Mémoire partagée | À COMPLÉTER |
+| Entrées | À COMPLÉTER |
+| Envoi forcé | À COMPLÉTER |
+| Secrets et journaux | À COMPLÉTER |
+
 ## À creuser par la personne qui relit (outil sur serveur)
 
 - À COMPLÉTER (constats notés 5 à 7 sur 10 : pas assez sûrs pour bloquer, trop sérieux pour se taire ; ou « aucun »)
