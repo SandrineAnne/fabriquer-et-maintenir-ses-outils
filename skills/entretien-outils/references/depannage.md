@@ -57,6 +57,7 @@ Reproduire ensuite le défaut **sur des données inventées ou anonymisées** : 
 
 1. Écrire le **test qui reproduit le défaut** et vérifier qu'il échoue.
 2. Faire la **correction la plus petite possible** ; pas d'amélioration opportuniste pendant un dépannage (elle ira dans une évolution).
+   **Chercher le même défaut ailleurs dans l'outil** (autres écrans, autres adresses, autres imports) avant de livrer : il y est souvent. Le corriger aussi s'il est identique ; sinon le noter.
 3. Lancer **tous les tests** : la correction ne doit rien casser ailleurs.
 4. `python3 scripts/nouvelle_version.py <dossier> correction "Ce qui est corrigé, en mots simples"`.
 5. `python3 build/fabriquer.py` : il doit passer comme pour une livraison.

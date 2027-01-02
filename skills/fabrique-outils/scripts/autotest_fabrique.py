@@ -93,6 +93,11 @@ TEST_DROITS = """def autorise(service_agent, service_dossier):
 def test_droits_un_agent_ne_lit_pas_le_dossier_d_un_autre_service():
     assert not autorise('A', 'B')
 """
+FAMILLES = ('Droits, fiche par fiche', 'Droit retiré', 'Champs en trop', 'Aspiration', 'Adresses oubliées', 'Étapes sautées, double validation',
+            'Mémoire partagée', 'Entrées', 'Envoi forcé', 'Secrets et journaux')
+EXAMEN = ('\n## Ce qui a été examiné (outil sur serveur)\n\n| Adresse | Qui peut l\'appeler | Où est la ligne qui refuse |\n|---|---|---|\n'
+          '| GET /dossiers/<int:numero> | agents du service | src/app.py:12 |\n\n| Famille de failles | Ce qui a été regardé |\n|---|---|\n'
+          + ''.join(f'| {f} | src/app.py relu |\n' for f in FAMILLES))
 FEU_VERT = """# Feu vert de production — demo
 
 - Version validée : 0.1.0
@@ -171,7 +176,7 @@ def completer(projet: pathlib.Path) -> None:
     ecrire('docs/composants.md', COMPOSANTS)(projet)
     ecrire('src/accueil.html', page())(projet)
     if (projet / 'docs' / 'revue-securite.md').exists():
-        ecrire('docs/revue-securite.md', REVUE)(projet)
+        ecrire('docs/revue-securite.md', REVUE + (EXAMEN if (projet / 'docs' / 'feu-vert.md').exists() else ''))(projet)
     if (projet / 'docs' / 'feu-vert.md').exists():
         ecrire('tests/test_droits.py', TEST_DROITS)(projet)
 
@@ -466,7 +471,7 @@ def essais_legerete(tmp: pathlib.Path) -> None:
         r = run('creer_projet.py', f'leger-{fmt.lower()}', '--format', fmt, '--dest', str(tmp))
         projet = tmp / f'leger-{fmt.lower()}'
         textes = ' '.join(p.read_text(encoding='utf-8') for p in projet.rglob('*.md'))
-        verifier(r.returncode == 0 and not any(m in textes for m in ('playbook_isoler', 'seuils d\'alerte', 'À creuser', 'Usage normal', '<!-- serveur'))
+        verifier(r.returncode == 0 and not any(m in textes for m in ('playbook_isoler', 'seuils d\'alerte', 'À creuser', 'Ce qui a été examiné', 'Usage normal', '<!-- serveur'))
                  and not (projet / 'docs' / 'feu-vert.md').exists() and not (projet / 'deploy').exists(),
                  f'format {fmt} : aucune rubrique propre aux serveurs', r.stdout + r.stderr)
     run('creer_projet.py', 'complet-b', '--format', 'B', '--dest', str(tmp))
@@ -802,6 +807,23 @@ def essais_assistant_support(banc: Banc) -> None:
     banc.accepte('un ancien module de prise en main est signalé', ecrire('src/prise-en-main.js', "const MODULE = '1.2.0';\n"), 'Module de prise en main 1.2.0')
 
 
+def essais_examen_serveur(banc: Banc) -> None:
+    """La revue d'un outil sur serveur montre ce qu'elle a regardé ; les droits s'essaient sur toute la vie d'une fiche."""
+    print('\n— Revue d\'un outil sur serveur : ce qui a été examiné')
+    cadre = "class Cadre:\n    def get(self, _):\n        return lambda f: f\n\n    route = get\n\n\napp = Cadre()\n\n\n"
+    flask = cadre + "@app.get('/dossiers/<int:numero>')\ndef dossier(numero):\n    return numero\n"
+    banc.accepte('adresse du code présente dans la revue', ecrire('src/app.py', flask), 'Revue de sécurité de la version 0.1.0')
+    banc.refuse('une adresse Flask oubliée par la revue est refusée', ecrire('src/app.py', flask + "\n\n@app.route('/export-complet')\ndef tout():\n    return ''\n"), '/export-complet')
+    banc.refuse('une adresse Express oubliée par la revue est refusée', ecrire('src/serveur.js', "router.delete('/pieces/:id', supprimer);\n"), '/pieces/:id')
+    banc.accepte('accueil et page de santé : rien à dire', ecrire('src/app.py', cadre + "@app.get('/')\ndef a():\n    return ''\n\n\n@app.get('/sante')\ndef s():\n    return ''\n"), 'Revue de sécurité de la version 0.1.0')
+    banc.refuse('une revue sans la liste de ce qui a été examiné est refusée', ecrire('docs/revue-securite.md', REVUE), 'rien ne montre que ces familles')
+    banc.refuse('une famille laissée au modèle est refusée', ecrire('docs/revue-securite.md', REVUE + EXAMEN.replace('| Droit retiré | src/app.py relu |', '| Droit retiré | À COMPLÉTER |')), 'Droit retiré')
+    banc.accepte('un essai des droits qui ne fait que lire : les opérations manquantes sont dites', lambda _: None, 'rien pour « modifier », « supprimer »')
+    complet = TEST_DROITS + ''.join(f"\n\ndef test_droits_{nom}():\n    assert not autorise('A', 'B')\n" for nom in (
+        'refus_de_modifier', 'refus_de_supprimer', 'refus_d_exporter', 'refus_apres_retrait_du_droit'))
+    banc.accepte('essais sur toute la vie d\'une fiche : rien à redire', ecrire('tests/test_droits.py', complet), 'Essais des droits présents', absent='Essais des droits : rien pour')
+
+
 def essais_revue_securite(banc: Banc) -> None:
     print('\n— Revue de sécurité (outil durable)')
     projet = banc.accepte('une revue de la version livrée, sans constat, est acceptée', lambda _: None, 'Revue de sécurité de la version 0.1.0')
@@ -816,15 +838,15 @@ def essais_revue_securite(banc: Banc) -> None:
     banc.refuse('une revue faite pour une autre version est refusée',
                 ecrire('docs/revue-securite.md', REVUE.replace('Version revue : 0.1.0', 'Version revue : 0.0.9')), 'pas pour 0.1.0')
     banc.refuse('un constat encore ouvert bloque la livraison',
-                ecrire('docs/revue-securite.md', REVUE + CONSTAT.format(statut='ouvert')), 'encore ouvert')
+                ecrire('docs/revue-securite.md', REVUE + CONSTAT.format(statut='ouvert') + EXAMEN), 'encore ouvert')
     banc.refuse('une exception non notée dans derogations.md est refusée',
-                ecrire('docs/revue-securite.md', REVUE + CONSTAT.format(statut='exception (docs/derogations.md)')), 'absent de docs/derogations.md')
+                ecrire('docs/revue-securite.md', REVUE + CONSTAT.format(statut='exception (docs/derogations.md)') + EXAMEN), 'absent de docs/derogations.md')
     banc.accepte('un constat corrigé avec son test est accepté',
-                 ecrire('docs/revue-securite.md', REVUE + CONSTAT.format(statut='corrigé en 0.1.0 (test : tests/test_regles.py)')), 'aucun ouvert')
+                 ecrire('docs/revue-securite.md', REVUE + CONSTAT.format(statut='corrigé en 0.1.0 (test : tests/test_regles.py)') + EXAMEN), 'aucun ouvert')
     derogation = lambda numero, decideur='Équipe cybersécurité': ecrire(  # noqa: E731
         'docs/derogations.md', lire(banc.base / 'docs' / 'derogations.md').rstrip('\n') +
         f'\n| {numero} (revue de sécurité) | Filtrage au frontal | Correction prévue en 0.2.0 | {decideur} | 2026-11-13 | 2027-03-31 | non |\n')
-    exception = REVUE + CONSTAT.format(statut='exception (docs/derogations.md)')
+    exception = REVUE + CONSTAT.format(statut='exception (docs/derogations.md)') + EXAMEN
     banc.refuse('l\'exception d\'un autre constat (RS-010) ne couvre pas RS-01',
                 lambda p: (ecrire('docs/revue-securite.md', exception)(p), derogation('RS-010')(p)), 'absent de docs/derogations.md')
     banc.accepte('une faille élevée en exception décidée par la cybersécurité est acceptée',
@@ -833,10 +855,10 @@ def essais_revue_securite(banc: Banc) -> None:
                  lambda p: (ecrire('docs/revue-securite.md', exception)(p), derogation('RS-01', 'Responsable de la cellule')(p)),
                  'équipe cybersécurité d\'en décider')
     banc.accepte('une barre dans le texte d\'un constat ne décale pas son statut',
-                 ecrire('docs/revue-securite.md', REVUE + CONSTAT.format(statut='corrigé en 0.1.0 (test : tests/test_regles.py)')
+                 ecrire('docs/revue-securite.md', REVUE + CONSTAT.format(statut='corrigé en 0.1.0 (test : tests/test_regles.py)') + EXAMEN
                         .replace('Le dossier est lu', 'Le dossier | la pièce est lu')), 'aucun ouvert')
     banc.accepte('un constat corrigé sans test cité donne une alerte',
-                 ecrire('docs/revue-securite.md', REVUE + CONSTAT.format(statut='corrigé en 0.1.0')), 'sans test cité')
+                 ecrire('docs/revue-securite.md', REVUE + CONSTAT.format(statut='corrigé en 0.1.0') + EXAMEN), 'sans test cité')
 
 
 def essais_format_a(tmp: pathlib.Path) -> None:
@@ -975,6 +997,7 @@ def main() -> int:
         essais_dates(banc)
         essais_assistant_support(banc)
         essais_revue_securite(banc)
+        essais_examen_serveur(banc)
         essais_defense_serveur(banc)
         essais_format_a(tmp)
         essais_format_c(tmp)

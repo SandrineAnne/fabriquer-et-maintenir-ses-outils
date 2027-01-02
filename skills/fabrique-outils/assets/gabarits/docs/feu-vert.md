@@ -8,7 +8,7 @@ Neuf vérifications faites par des personnes, sur le serveur de test, avant d'ou
 | N° | Vérification | Fait le | Par (fonction) | Preuve, ou raison d'un « sans objet » |
 |---|---|---|---|---|
 | FV-1 | **Relecture humaine** du code critique : connexion, droits, chiffrement, données de personnes, fichiers déposés. Par une personne qui sait lire le code et ne l'a pas fabriqué | à faire | à faire | à faire |
-| FV-2 | **Droits** essayés avec deux comptes différents : chacun ne voit, n'exporte et ne modifie que ce qui lui revient, même en changeant un numéro dans l'adresse | à faire | à faire | à faire |
+| FV-2 | **Droits** essayés avec deux comptes différents : chacun ne voit, ne modifie, ne supprime, ne partage et n'exporte que ce qui lui revient, pièces jointes comprises, même en changeant un numéro dans l'adresse ; puis **retirer un droit et réessayer tout de suite**, session encore ouverte et ancien lien gardé | à faire | à faire | à faire |
 | FV-3 | **Double facteur** actif : administrateurs, comptes extérieurs, accès à des données de personnes | à faire | à faire | à faire |
 | FV-4 | **Coupure d'urgence** essayée (`playbook_isoler.yaml`), puis reprise ; les personnes qui peuvent la lancer sont connues, week-end compris | à faire | à faire | à faire |
 | FV-5 | **Restauration** essayée à partir d'une copie gardée hors du serveur, qu'un attaquant du serveur ne pourrait pas effacer | à faire | à faire | à faire |
